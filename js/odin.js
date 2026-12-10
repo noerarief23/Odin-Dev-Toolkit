@@ -3238,7 +3238,6 @@ function odinApp() {
     pomoSessionStartedAt: null,    // ISO timestamp when session started
     pomoShowSwitchWarning: false,  // show warning modal when switching modes
     pomoPendingMode: null,         // target mode if user confirms switch
-    pomoShowBreakChoice: false,    // show break selection modal after focus
     pomoSessionCount: 0,           // completed focus sessions for cycle tracking
 
     // ---- Regex Tool ----
@@ -3736,12 +3735,6 @@ function odinApp() {
       // Increment session counter for Pomodoro cycles
       this.pomoSessionCount++;
       localStorage.setItem('odin_pomo_cycle_count', this.pomoSessionCount.toString());
-      
-      // Show break choice modal
-      this.pomoShowBreakChoice = true;
-      this.$nextTick(() => {
-        if (typeof lucide !== 'undefined') lucide.createIcons();
-      });
     },
 
     /** Skip filling in the actual — still logs the session */
@@ -3806,23 +3799,6 @@ function odinApp() {
     pomoCancelSwitch() {
       this.pomoShowSwitchWarning = false;
       this.pomoPendingMode = null;
-    },
-
-    /** Handle break type selection after focus session */
-    pomoSelectBreak(type) {
-      if (type === 'short' || type === 'long') {
-        // Switch to selected break mode and auto-start
-        this.pomoSwitchMode(type);
-        this.pomoStart();
-      } else if (type === 'skip') {
-        // Reset to focus mode and reset cycle counter
-        this.pomoSwitchMode('focus');
-        this.pomoSessionCount = 0;
-        localStorage.setItem('odin_pomo_cycle_count', '0');
-      }
-      
-      // Hide break choice modal
-      this.pomoShowBreakChoice = false;
     },
 
     /** Download today's session log as Markdown */

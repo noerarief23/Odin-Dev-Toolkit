@@ -274,8 +274,12 @@ textarea.code-input,
   width: 100%;
   border: 1px solid var(--valhalla-700);
   border-radius: 0.5rem;
-  background: rgba(15, 23, 42, 0.8);
+  background: var(--valhalla-800);
   overflow: hidden;
+}
+
+.dark .json-editor {
+  background: rgba(15, 23, 42, 0.8);
 }
 
 .json-gutter {
@@ -815,6 +819,10 @@ textarea.jf-input { font-family: 'JetBrains Mono', monospace; resize: vertical; 
   padding: 0.625rem;
   border: 1px solid var(--valhalla-700);
   border-radius: 0.5rem;
+  background: var(--valhalla-800);
+}
+
+.dark .jf-chips {
   background: rgba(15, 23, 42, 0.35);
 }
 
@@ -930,7 +938,8 @@ textarea.jf-input { font-family: 'JetBrains Mono', monospace; resize: vertical; 
 }
 
 .jf-cell:hover { border-color: var(--valhalla-700); }
-.jf-cell:focus { outline: none; border-color: var(--gold-500); background: rgba(15, 23, 42, 0.35); }
+.jf-cell:focus { outline: none; border-color: var(--gold-500); background: var(--valhalla-800); }
+.dark .jf-cell:focus { background: rgba(15, 23, 42, 0.35); }
 
 .jf-pager { display: flex; align-items: center; justify-content: center; gap: 0.75rem; margin-top: 1rem; font-size: 0.8125rem; }
 
@@ -953,11 +962,16 @@ textarea.jf-input { font-family: 'JetBrains Mono', monospace; resize: vertical; 
   overflow-x: auto;
   white-space: pre;
   border-radius: 0.375rem;
-  background: rgba(2, 6, 23, 0.6);
-  color: #e2e8f0;
+  background: var(--valhalla-800);
+  color: var(--valhalla-200);
   font-family: 'JetBrains Mono', monospace;
   font-size: 0.8125rem;
   line-height: 1.6;
+}
+
+.dark .json-error-snippet {
+  background: rgba(2, 6, 23, 0.6);
+  color: #e2e8f0;
 }
 .json-error-snippet mark {
   padding: 0 0.15rem;
@@ -1353,70 +1367,6 @@ textarea.jf-input { font-family: 'JetBrains Mono', monospace; resize: vertical; 
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
 }
 
-/* Break selection modal */
-.pomo-break-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(2, 6, 23, 0.75);
-  backdrop-filter: blur(4px);
-}
-
-.pomo-break-modal {
-  width: 100%;
-  max-width: 28rem;
-  padding: 2rem;
-  border-radius: 1rem;
-  border: 1px solid var(--glass-border);
-  background: var(--valhalla-900);
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
-}
-
-.pomo-break-btn {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 1rem;
-  border-radius: 0.5rem;
-  border: 1px solid var(--glass-border);
-  background: rgba(255, 255, 255, 0.03);
-  cursor: pointer;
-  transition: all 0.2s ease;
-  position: relative;
-}
-
-.pomo-break-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: var(--gold-500);
-  transform: translateX(4px);
-  box-shadow: 0 4px 20px rgba(234, 179, 8, 0.15);
-}
-
-.pomo-break-btn-skip:hover {
-  border-color: var(--slate-600);
-  box-shadow: 0 4px 12px rgba(100, 116, 139, 0.1);
-}
-
-.pomo-break-badge {
-  position: absolute;
-  top: -0.5rem;
-  right: 0.5rem;
-  padding: 0.125rem 0.5rem;
-  font-size: 0.65rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  background: linear-gradient(135deg, #f59e0b, #fbbf24);
-  color: #1f2937;
-  border-radius: 0.25rem;
-  box-shadow: 0 2px 8px rgba(245, 158, 11, 0.3);
-}
-
-
 /* ================================================================
    JWT Explorer
    ================================================================ */
@@ -1424,6 +1374,10 @@ textarea.jf-input { font-family: 'JetBrains Mono', monospace; resize: vertical; 
   border-radius: 0.75rem;
   padding: 1rem 1.25rem;
   border-left: 3px solid;
+  background: var(--valhalla-800);
+}
+
+.dark .jwt-panel {
   background: rgba(15, 23, 42, 0.6);
 }
 
@@ -1505,6 +1459,10 @@ textarea.jf-input { font-family: 'JetBrains Mono', monospace; resize: vertical; 
   padding: 1rem;
   border-radius: 0.75rem;
   border: 1px solid var(--valhalla-700);
+  background: var(--valhalla-800);
+}
+
+.dark .fg-preview-container {
   background: rgba(15, 23, 42, 0.4);
 }
 
