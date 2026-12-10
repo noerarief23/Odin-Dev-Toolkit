@@ -1075,13 +1075,83 @@ describe('Odin.FlexGridPlayground', () => {
 });
 
 // ================================================================
+//  Odin.KeyPair (async, needs the real Web Crypto)
+// ================================================================
+async function keyPairTests() {
+  const nodeCrypto = require('crypto');
+  Object.defineProperty(globalThis, 'crypto', { value: nodeCrypto.webcrypto, configurable: true, writable: true });
+
+  console.log('\n\x1b[1m▶ Odin.KeyPair\x1b[0m');
+  const check = async (name, fn) => {
+    try {
+      await fn();
+      _passed++;
+      console.log(`  \x1b[32m✓\x1b[0m ${name}`);
+    } catch (e) {
+      _failed++;
+      console.log(`  \x1b[31m✗ ${name}\x1b[0m\n    ${e.message}`);
+    }
+  };
+
+  // Sign with the private key, verify with the public key.
+  const roundTrip = (keys, digest) => {
+    const data = Buffer.from('odin');
+    const signature = nodeCrypto.sign(digest, data, keys.private);
+    assert(nodeCrypto.verify(digest, data, keys.public, signature));
+  };
+
+  for (const [type, digest] of [['ed25519', null], ['rsa-2048', 'sha256'], ['ecdsa-p256', 'sha256'], ['rsa-4096', 'sha256']]) {
+    await check(`${type} PEM keys form a working pair`, async () => {
+      const result = await Odin.KeyPair.generate(type);
+      assert(result.keys.pem.public.startsWith('-----BEGIN PUBLIC KEY-----\n'));
+      assert(result.keys.pem.private.startsWith('-----BEGIN PRIVATE KEY-----\n'));
+      roundTrip(result.keys.pem, digest);
+    });
+  }
+
+  await check('JWK output drops key_ops and ext', async () => {
+    const result = await Odin.KeyPair.generate('ecdsa-p256');
+    const jwk = JSON.parse(result.keys.jwk.private);
+    assert(jwk.d && !('key_ops' in jwk) && !('ext' in jwk));
+  });
+
+  await check('ed25519 includes OpenSSH keys and fingerprint', async () => {
+    const result = await Odin.KeyPair.generate('ed25519', 'me@host\nsecond line');
+    assert(result.keys.openssh.public.startsWith('ssh-ed25519 AAAA'));
+    assert(result.keys.openssh.public.endsWith(' me@host second line\n'));
+    assert(result.keys.openssh.private.startsWith('-----BEGIN OPENSSH PRIVATE KEY-----\n'));
+    assert(/^SHA256:[A-Za-z0-9+/]{43}$/.test(result.fingerprint));
+  });
+
+  await check('RSA has no OpenSSH format', async () => {
+    const result = await Odin.KeyPair.generate('rsa-2048');
+    assert(!result.keys.openssh);
+  });
+
+  await check('unknown key type is rejected', async () => {
+    let message = '';
+    try { await Odin.KeyPair.generate('dsa'); } catch (e) { message = e.message; }
+    assert(message.includes('Unknown key type'));
+  });
+
+  await check('production command matches the selected type', async () => {
+    assert(Odin.KeyPair.productionCommand('ed25519', 'openssh').startsWith('ssh-keygen -t ed25519'));
+    assert(Odin.KeyPair.productionCommand('ed25519', 'pem').includes('-algorithm ed25519'));
+    assert(Odin.KeyPair.productionCommand('rsa-4096', 'pem').includes('rsa_keygen_bits:4096'));
+    assert(Odin.KeyPair.productionCommand('ecdsa-p256', 'jwk').includes('ec_paramgen_curve:P-256'));
+  });
+}
+
+// ================================================================
 //  Summary
 // ================================================================
-console.log('\n' + '='.repeat(50));
-console.log(`\x1b[1mResults: ${_passed} passed, ${_failed} failed\x1b[0m`);
-if (_failed > 0) {
-  console.log('\x1b[31mSome tests failed!\x1b[0m');
-  process.exit(1);
-} else {
-  console.log('\x1b[32mAll tests passed!\x1b[0m');
-}
+keyPairTests().then(() => {
+  console.log('\n' + '='.repeat(50));
+  console.log(`\x1b[1mResults: ${_passed} passed, ${_failed} failed\x1b[0m`);
+  if (_failed > 0) {
+    console.log('\x1b[31mSome tests failed!\x1b[0m');
+    process.exit(1);
+  } else {
+    console.log('\x1b[32mAll tests passed!\x1b[0m');
+  }
+});

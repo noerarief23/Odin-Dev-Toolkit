@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Odin Dev Toolkit</title>
-  <meta name="description" content="Odin Dev Toolkit: 18 developer tools — Productive Timer, Regex Tester, QR Code, JSON/XML Formatter, Diff Checker, Password Guard, Model Generator, JWT Explorer, Image Shrink, Case Converter, Flex/Grid Lab, Base64 Codec, URL Encoder, Timestamp Converter, UUID Generator, Hash Generator, YAML Converter. 100% client-side, offline-ready.">
+  <meta name="description" content="Odin Dev Toolkit: 19 developer tools — Productive Timer, Regex Tester, QR Code, JSON/XML Formatter, Diff Checker, Password Guard, Model Generator, JWT Explorer, Image Shrink, Case Converter, Flex/Grid Lab, Base64 Codec, URL Encoder, Timestamp Converter, UUID Generator, Hash Generator, YAML Converter, Key Pair Generator. 100% client-side, offline-ready.">
   <meta name="keywords" content="developer tools, productive timer, focus timer, regex tester, qr code generator, json formatter, xml formatter, diff checker, password generator, model generator, odin">
   <meta name="author" content="Odin Dev Toolkit">
   <meta name="theme-color" content="#080812">
@@ -12,7 +12,7 @@
 
   <!-- Open Graph -->
   <meta property="og:title" content="Odin Dev Toolkit">
-  <meta property="og:description" content="Developer utility suite — 18 essential developer tools, 100% client-side.">
+  <meta property="og:description" content="Developer utility suite — 19 essential developer tools, 100% client-side.">
   <meta property="og:type" content="website">
   <meta property="og:image" content="icons/icon-odin.png">
 
@@ -335,6 +335,18 @@
       >
         <i data-lucide="file-json-2" class="link-icon w-4 h-4 flex-shrink-0"></i>
         <span>YAML Converter</span>
+      </button>
+
+      <button
+        @click="switchTool('keypair')"
+        :class="activeTool === 'keypair' ? 'active' : ''"
+        class="sidebar-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-600 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+        role="tab"
+        :aria-selected="activeTool === 'keypair'"
+        aria-label="Key Pair Generator"
+      >
+        <i data-lucide="key-round" class="link-icon w-4 h-4 flex-shrink-0"></i>
+        <span>Key Pair Generator</span>
       </button>
     </nav>
 
@@ -3182,6 +3194,106 @@ Example:
                 <span class="text-gold-400">→</span> JSON to YAML
               </button>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================
+           TOOL 19: KEY PAIR GENERATOR
+           ============================================================ -->
+      <section
+        x-show="activeTool === 'keypair'"
+        x-transition:enter="transition ease-out duration-200"
+        x-transition:enter-start="opacity-0 translate-y-2"
+        x-transition:enter-end="opacity-100 translate-y-0"
+        class="tool-panel"
+      >
+        <div class="mb-6">
+          <h2 class="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <i data-lucide="key-round" class="w-6 h-6 text-gold-500"></i>
+            Key Pair Generator
+          </h2>
+          <p class="text-sm text-slate-600 dark:text-slate-400 mt-1">Create public and private keys in your browser. Nothing is uploaded or saved — keys disappear when you refresh.</p>
+        </div>
+
+        <div class="max-w-4xl space-y-6">
+          <!-- Key Type -->
+          <div>
+            <div class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">Key Type</div>
+            <div class="segmented" role="group" aria-label="Key type">
+              <button type="button" @click="kpSetType('ed25519')" :class="kpType === 'ed25519' ? 'active' : ''" :aria-pressed="kpType === 'ed25519'" class="tab-btn px-4 py-2 text-sm rounded-lg font-semibold">Ed25519 · SSH</button>
+              <button type="button" @click="kpSetType('rsa-2048')" :class="kpType === 'rsa-2048' ? 'active' : ''" :aria-pressed="kpType === 'rsa-2048'" class="tab-btn px-4 py-2 text-sm rounded-lg font-semibold">RSA 2048 · RS256</button>
+              <button type="button" @click="kpSetType('ecdsa-p256')" :class="kpType === 'ecdsa-p256' ? 'active' : ''" :aria-pressed="kpType === 'ecdsa-p256'" class="tab-btn px-4 py-2 text-sm rounded-lg font-semibold">ECDSA P-256 · ES256</button>
+              <button type="button" @click="kpSetType('rsa-4096')" :class="kpType === 'rsa-4096' ? 'active' : ''" :aria-pressed="kpType === 'rsa-4096'" class="tab-btn px-4 py-2 text-sm rounded-lg font-semibold">RSA 4096</button>
+            </div>
+          </div>
+
+          <!-- Output Format -->
+          <div>
+            <div class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">Format</div>
+            <div class="segmented" role="group" aria-label="Output format">
+              <template x-for="f in Odin.KeyPair.TYPES[kpType].formats" :key="f">
+                <button type="button" @click="kpFormat = f; kpShowPrivate = false" :class="kpFormat === f ? 'active' : ''" :aria-pressed="kpFormat === f" class="tab-btn px-4 py-2 text-sm rounded-lg font-semibold" x-text="{ openssh: 'OpenSSH', pem: 'PEM', jwk: 'JWK' }[f]"></button>
+              </template>
+            </div>
+          </div>
+
+          <!-- SSH Comment -->
+          <div x-show="kpType === 'ed25519'">
+            <label for="kp-comment" class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">SSH Comment (optional)</label>
+            <input id="kp-comment" type="text" x-model="kpComment" @keydown.enter="kpGenerate()" class="input-valhalla w-full text-sm" placeholder="e.g. you@laptop" maxlength="100" autocomplete="off">
+          </div>
+
+          <button
+            type="button"
+            @click="kpGenerate()"
+            class="btn-gold text-sm"
+            :disabled="kpBusy"
+            :title="kpBusy ? 'Generating, please wait' : 'Generate a new key pair'"
+            x-text="kpBusy ? 'Generating…' : 'Generate Key Pair'"
+          ></button>
+
+          <div x-show="kpError" class="error-badge" role="alert" x-text="kpError"></div>
+
+          <!-- Result -->
+          <div x-show="kpResult" class="space-y-4">
+            <div class="glass rounded-xl p-5">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <h3 class="text-sm font-semibold text-slate-700 dark:text-slate-300">Public Key <span class="font-normal text-slate-500">— safe to share</span></h3>
+                <div class="flex gap-2">
+                  <button type="button" @click="kpCopy('public')" class="btn-outline text-xs py-1.5 px-3">Copy</button>
+                  <button type="button" @click="kpDownload('public')" class="btn-outline text-xs py-1.5 px-3">Download</button>
+                </div>
+              </div>
+              <pre class="ios-well m-0 p-3 font-mono text-xs whitespace-pre-wrap break-all max-h-64 overflow-auto" x-text="kpKey('public')"></pre>
+              <p x-show="kpFormat === 'openssh'" class="text-xs text-slate-500 font-mono mt-2 break-all" x-text="'Fingerprint: ' + (kpResult?.fingerprint || '')"></p>
+            </div>
+
+            <div class="glass rounded-xl p-5">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <h3 class="text-sm font-semibold text-slate-700 dark:text-slate-300">Private Key <span class="font-normal text-crimson-500">— keep it secret</span></h3>
+                <div class="flex gap-2">
+                  <button type="button" @click="kpShowPrivate = !kpShowPrivate" :aria-pressed="kpShowPrivate" class="btn-outline text-xs py-1.5 px-3" x-text="kpShowPrivate ? 'Hide' : 'Show'"></button>
+                  <button type="button" @click="kpCopy('private')" class="btn-outline text-xs py-1.5 px-3">Copy</button>
+                  <button type="button" @click="kpDownload('private')" class="btn-outline text-xs py-1.5 px-3">Download</button>
+                </div>
+              </div>
+              <pre class="ios-well m-0 p-3 font-mono text-xs whitespace-pre-wrap break-all max-h-64 overflow-auto" x-text="kpShowPrivate ? kpKey('private') : 'Hidden. Copy and Download work without showing it.'"></pre>
+              <p class="text-xs text-slate-500 mt-2">This private key has no passphrase.<span x-show="kpFormat === 'openssh'"> After downloading, run <code>chmod 600 id_ed25519</code>, then <code>ssh-keygen -p -f id_ed25519</code> to add one.</span></p>
+            </div>
+
+            <button type="button" @click="kpClear()" class="btn-outline text-xs py-1.5 px-3">Clear keys</button>
+          </div>
+
+          <!-- Production note -->
+          <div class="glass rounded-xl p-5" role="note">
+            <h3 class="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2 mb-1">
+              <i data-lucide="shield-alert" class="w-4 h-4 text-gold-500"></i>
+              For production, generate keys on your own machine
+            </h3>
+            <p class="text-sm text-slate-600 dark:text-slate-400 mb-3">Use this tool for development and testing. Browser extensions and clipboard history can expose keys created on a web page. Run this in your terminal instead — it will ask for a passphrase:</p>
+            <pre class="ios-well m-0 p-3 font-mono text-xs whitespace-pre-wrap break-all" x-text="kpCommand()"></pre>
+            <button type="button" @click="kpCopyCommand()" class="btn-outline text-xs py-1.5 px-3 mt-3">Copy command</button>
           </div>
         </div>
       </section>

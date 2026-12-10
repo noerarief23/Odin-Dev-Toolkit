@@ -1,6 +1,6 @@
 /* ================================================================
    Odin Dev Toolkit — Core Logic
-   18 tools: Pomodoro, Regex, QR Code, JSON/XML Formatter,
+   19 tools: Key Pair Generator, Pomodoro, Regex, QR Code, JSON/XML Formatter,
    Diff Checker, Password Guard, Model Generator, JWT Explorer,
    Image Shrink, Case Converter, Flex/Grid Lab, Base64 Codec, URL Encoder, Timestamp Converter, UUID Generator, Hash Generator, YAML Converter
    ================================================================ */
@@ -3112,6 +3112,180 @@ Odin.Hash = {
 
 
 /* ================================================================
+   Odin.KeyPair — Public/private key generator (Web Crypto API)
+   Keys live in memory only. Never write them to any browser storage.
+   ================================================================ */
+Odin.KeyPair = {
+  TYPES: {
+    'ed25519': {
+      algorithm: { name: 'Ed25519' },
+      formats: ['openssh', 'pem', 'jwk']
+    },
+    'rsa-2048': {
+      algorithm: { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+      formats: ['pem', 'jwk']
+    },
+    'ecdsa-p256': {
+      algorithm: { name: 'ECDSA', namedCurve: 'P-256' },
+      formats: ['pem', 'jwk']
+    },
+    'rsa-4096': {
+      algorithm: { name: 'RSASSA-PKCS1-v1_5', modulusLength: 4096, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+      formats: ['pem', 'jwk']
+    }
+  },
+
+  FILENAMES: {
+    openssh: { public: 'id_ed25519.pub', private: 'id_ed25519' },
+    pem: { public: 'public.pem', private: 'private.pem' },
+    jwk: { public: 'public.jwk.json', private: 'private.jwk.json' }
+  },
+
+  async generate(type, comment = '') {
+    const config = this.TYPES[type];
+    if (!config) throw new Error('Unknown key type: ' + type);
+
+    let pair;
+    try {
+      pair = await crypto.subtle.generateKey(config.algorithm, true, ['sign', 'verify']);
+    } catch (e) {
+      if (type === 'ed25519') {
+        throw new Error('This browser does not support Ed25519. Update your browser or choose RSA / ECDSA.');
+      }
+      throw e;
+    }
+
+    const [spki, pkcs8, publicJwk, privateJwk] = await Promise.all([
+      crypto.subtle.exportKey('spki', pair.publicKey),
+      crypto.subtle.exportKey('pkcs8', pair.privateKey),
+      crypto.subtle.exportKey('jwk', pair.publicKey),
+      crypto.subtle.exportKey('jwk', pair.privateKey)
+    ]);
+
+    // key_ops / ext are Web Crypto details that confuse other JWT libraries.
+    for (const jwk of [publicJwk, privateJwk]) {
+      delete jwk.key_ops;
+      delete jwk.ext;
+    }
+
+    const keys = {
+      pem: {
+        public: this._pem('PUBLIC KEY', new Uint8Array(spki), 64),
+        private: this._pem('PRIVATE KEY', new Uint8Array(pkcs8), 64)
+      },
+      jwk: {
+        public: JSON.stringify(publicJwk, null, 2) + '\n',
+        private: JSON.stringify(privateJwk, null, 2) + '\n'
+      }
+    };
+
+    let fingerprint = '';
+    if (type === 'ed25519') {
+      const publicBytes = this._fromBase64Url(privateJwk.x);
+      const seed = this._fromBase64Url(privateJwk.d);
+      const cleanComment = String(comment).replace(/[\r\n]+/g, ' ').trim();
+      const blob = this._concat(this._sshString('ssh-ed25519'), this._sshString(publicBytes));
+
+      keys.openssh = {
+        public: 'ssh-ed25519 ' + this._base64(blob) + (cleanComment ? ' ' + cleanComment : '') + '\n',
+        private: this._opensshPrivateKey(blob, publicBytes, seed, cleanComment)
+      };
+
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', blob));
+      fingerprint = 'SHA256:' + this._base64(digest).replace(/=+$/, '');
+    }
+
+    return { type, formats: config.formats, keys, fingerprint };
+  },
+
+  // Commands for generating the same kind of key offline, with a passphrase.
+  productionCommand(type, format) {
+    if (type === 'ed25519' && format === 'openssh') {
+      return 'ssh-keygen -t ed25519 -a 100 -C "you@example.com" -f ~/.ssh/id_ed25519';
+    }
+
+    const options = {
+      'ed25519': '-algorithm ed25519',
+      'rsa-2048': '-algorithm RSA -pkeyopt rsa_keygen_bits:2048',
+      'rsa-4096': '-algorithm RSA -pkeyopt rsa_keygen_bits:4096',
+      'ecdsa-p256': '-algorithm EC -pkeyopt ec_paramgen_curve:P-256'
+    }[type];
+
+    return [
+      '# Private key, encrypted with a passphrase',
+      'openssl genpkey ' + options + ' -aes-256-cbc -out private.pem',
+      '',
+      '# Public key',
+      'openssl pkey -in private.pem -pubout -out public.pem'
+    ].join('\n');
+  },
+
+  // Unencrypted "openssh-key-v1" container, see OpenSSH PROTOCOL.key
+  _opensshPrivateKey(publicBlob, publicBytes, seed, comment) {
+    const check = crypto.getRandomValues(new Uint8Array(4));
+    let section = this._concat(
+      check,
+      check,
+      this._sshString('ssh-ed25519'),
+      this._sshString(publicBytes),
+      this._sshString(this._concat(seed, publicBytes)),
+      this._sshString(comment)
+    );
+    const padding = (8 - (section.length % 8)) % 8;
+    section = this._concat(section, Uint8Array.from({ length: padding }, (_, i) => i + 1));
+
+    const body = this._concat(
+      new TextEncoder().encode('openssh-key-v1\0'),
+      this._sshString('none'),   // cipher
+      this._sshString('none'),   // kdf
+      this._sshString(''),       // kdf options
+      this._uint32(1),           // number of keys
+      this._sshString(publicBlob),
+      this._sshString(section)
+    );
+
+    return this._pem('OPENSSH PRIVATE KEY', body, 70);
+  },
+
+  _pem(label, bytes, width) {
+    const lines = this._base64(bytes).match(new RegExp('.{1,' + width + '}', 'g'));
+    return '-----BEGIN ' + label + '-----\n' + lines.join('\n') + '\n-----END ' + label + '-----\n';
+  },
+
+  _base64(bytes) {
+    return btoa(String.fromCharCode(...bytes));
+  },
+
+  _fromBase64Url(text) {
+    const binary = atob(text.replace(/-/g, '+').replace(/_/g, '/'));
+    return Uint8Array.from(binary, (c) => c.charCodeAt(0));
+  },
+
+  _uint32(value) {
+    const bytes = new Uint8Array(4);
+    new DataView(bytes.buffer).setUint32(0, value);
+    return bytes;
+  },
+
+  // SSH wire format: 4-byte length followed by the data
+  _sshString(data) {
+    const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+    return this._concat(this._uint32(bytes.length), bytes);
+  },
+
+  _concat(...arrays) {
+    const result = new Uint8Array(arrays.reduce((total, a) => total + a.length, 0));
+    let offset = 0;
+    for (const a of arrays) {
+      result.set(a, offset);
+      offset += a.length;
+    }
+    return result;
+  }
+};
+
+
+/* ================================================================
    Odin.UUID — UUID v4 Generator
    ================================================================ */
 Odin.UUID = {
@@ -3403,6 +3577,15 @@ function odinApp() {
     hashSecret: '',
     hashOutput: '',
     hashFormat: 'hex',
+
+    // ---- Key Pair Generator (memory only, never persisted) ----
+    kpType: 'ed25519',
+    kpFormat: 'openssh',
+    kpComment: '',
+    kpResult: null,
+    kpShowPrivate: false,
+    kpBusy: false,
+    kpError: '',
 
     // ---- YAML Converter ----
     yamlMode: 'yaml2json',
@@ -4844,6 +5027,64 @@ function odinApp() {
 
     hashCopy() {
       if (this.hashOutput) Odin.Clipboard.copy(this.hashOutput, this);
+    },
+
+    // ---- Key Pair Generator Methods ----
+    kpSetType(type) {
+      this.kpType = type;
+      this.kpFormat = Odin.KeyPair.TYPES[type].formats[0];
+      this.kpClear();
+    },
+
+    async kpGenerate() {
+      if (this.kpBusy) return;
+      this.kpClear();
+      this.kpBusy = true;
+      const type = this.kpType;
+
+      try {
+        const result = await Odin.KeyPair.generate(type, this.kpComment);
+        // The user may have switched type while RSA was still generating.
+        if (type === this.kpType) this.kpResult = result;
+      } catch (e) {
+        this.kpError = e.message;
+      } finally {
+        this.kpBusy = false;
+      }
+    },
+
+    kpClear() {
+      this.kpResult = null;
+      this.kpShowPrivate = false;
+      this.kpError = '';
+    },
+
+    kpKey(part) {
+      return this.kpResult?.keys[this.kpFormat]?.[part] || '';
+    },
+
+    kpCopy(part) {
+      const key = this.kpKey(part);
+      if (key) Odin.Clipboard.copy(key, this);
+    },
+
+    kpDownload(part) {
+      const key = this.kpKey(part);
+      if (!key) return;
+      const url = URL.createObjectURL(new Blob([key], { type: 'application/octet-stream' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = Odin.KeyPair.FILENAMES[this.kpFormat][part];
+      a.click();
+      URL.revokeObjectURL(url);
+    },
+
+    kpCommand() {
+      return Odin.KeyPair.productionCommand(this.kpType, this.kpFormat);
+    },
+
+    kpCopyCommand() {
+      Odin.Clipboard.copy(this.kpCommand(), this);
     },
 
     // ---- YAML Converter Methods ----

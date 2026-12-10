@@ -1,6 +1,6 @@
 # Odin Dev Toolkit
 
-**Developer Utility Suite** — 18 essential tools, 100% client-side, offline-ready PWA.
+**Developer Utility Suite** — 19 essential tools, 100% client-side, offline-ready PWA.
 
 ![Theme: Deep Valhalla](https://img.shields.io/badge/theme-Deep%20Valhalla-020617?style=flat-square&labelColor=020617&color=eab308)
 ![Offline Ready](https://img.shields.io/badge/offline-ready-22c55e?style=flat-square)
@@ -30,6 +30,7 @@
 | 16 | **UUID Generator** | Generate cryptographically secure UUIDs (v4) with bulk generation & format options |
 | 17 | **Hash Generator** | Generate SHA-256 hashes and HMAC-SHA256 signatures using Web Crypto API |
 | 18 | **YAML Converter** | Convert between YAML and JSON formats with JSONPath query support |
+| 19 | **Key Pair Generator** | Ed25519 (OpenSSH), RSA 2048/4096 & ECDSA P-256 keys in PEM or JWK via Web Crypto API — kept in memory only. For development and testing; generate production keys on your own machine |
 
 ## Tech Stack
 
