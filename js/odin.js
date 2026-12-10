@@ -551,29 +551,312 @@ Odin.JsonFormatter = {
     return Odin.Utils.escapeHtml(code);
   },
 
+  // Characters that look like normal whitespace / quotes but are NOT valid JSON.
+  // They usually sneak in through copy-paste from web pages, chat apps or Word.
+  _SPECIAL_CHARS: {
+    '\u00A0': 'NO-BREAK SPACE',
+    '\u1680': 'OGHAM SPACE MARK',
+    '\u2000': 'EN QUAD', '\u2001': 'EM QUAD', '\u2002': 'EN SPACE', '\u2003': 'EM SPACE',
+    '\u2004': 'THREE-PER-EM SPACE', '\u2005': 'FOUR-PER-EM SPACE', '\u2006': 'SIX-PER-EM SPACE',
+    '\u2007': 'FIGURE SPACE', '\u2008': 'PUNCTUATION SPACE', '\u2009': 'THIN SPACE', '\u200A': 'HAIR SPACE',
+    '\u200B': 'ZERO WIDTH SPACE', '\u200C': 'ZERO WIDTH NON-JOINER', '\u200D': 'ZERO WIDTH JOINER',
+    '\u2028': 'LINE SEPARATOR', '\u2029': 'PARAGRAPH SEPARATOR',
+    '\u202F': 'NARROW NO-BREAK SPACE', '\u205F': 'MEDIUM MATHEMATICAL SPACE',
+    '\u2060': 'WORD JOINER', '\u3000': 'IDEOGRAPHIC SPACE', '\uFEFF': 'BYTE ORDER MARK / ZERO WIDTH NO-BREAK SPACE',
+    '\u201C': 'LEFT DOUBLE QUOTATION MARK', '\u201D': 'RIGHT DOUBLE QUOTATION MARK',
+    '\u2018': 'LEFT SINGLE QUOTATION MARK', '\u2019': 'RIGHT SINGLE QUOTATION MARK'
+  },
+
+  _SMART_QUOTES: /[\u201C\u201D\u2018\u2019]/,
+
+  _charInfo(ch) {
+    if (!ch) return null;
+    const name = this._SPECIAL_CHARS[ch];
+    if (!name) return null;
+    const code = 'U+' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0');
+    return { code, name, smartQuote: this._SMART_QUOTES.test(ch) };
+  },
+
+  // Strict JSON scanner. Unlike JSON.parse (whose message differs per browser
+  // and only gives a character offset) this one reports the exact position
+  // together with a human explanation and a hint. Returns null if it finds no
+  // problem. Only ever called after JSON.parse has already failed.
+  diagnose(src) {
+    const n = src.length;
+    let i = 0;
+    let lastEnd = 0;
+    const stack = []; // open brackets: { ch, pos }
+    const self = this;
+
+    const fail = (pos, message, hint) => { throw { pos, message, hint: hint || '' }; };
+    const lineCol = (pos) => {
+      let line = 1;
+      let nl = src.indexOf('\n');
+      let last = -1;
+      while (nl !== -1 && nl < pos) { line++; last = nl; nl = src.indexOf('\n', nl + 1); }
+      return { line, col: pos - last };
+    };
+    const show = (ch) => {
+      const info = self._charInfo(ch);
+      if (info) return info.code + ' (' + info.name + ')';
+      return "'" + ch + "'";
+    };
+    const eof = () => {
+      const open = stack[stack.length - 1];
+      if (open) {
+        const lc = lineCol(open.pos);
+        fail(n, 'Unexpected end of input — the ' + (open.ch === '{' ? 'object' : 'array') +
+          " opened with '" + open.ch + "' at line " + lc.line + ', column ' + lc.col + ' is never closed',
+          "Add the missing '" + (open.ch === '{' ? '}' : ']') + "' (or check for a missing quote or comma earlier).");
+      }
+      fail(n, 'Unexpected end of input — the JSON is incomplete');
+    };
+    const skipWs = () => {
+      while (i < n) {
+        const c = src.charCodeAt(i);
+        if (c === 32 || c === 9 || c === 10 || c === 13) i++; else break;
+      }
+    };
+    // Explain a character that cannot start / continue the current construct.
+    const unexpected = (what) => {
+      if (i >= n) eof();
+      const ch = src[i];
+      const info = self._charInfo(ch);
+      if (info) {
+        if (info.smartQuote) {
+          fail(i, 'Curly quote ' + show(ch) + ' found where ' + what + ' was expected',
+            'Curly "smart" quotes are not valid JSON. Replace them with straight " quotes (the Fix button can do it).');
+        }
+        fail(i, 'Invisible/non-standard character ' + show(ch) + ' found where ' + what + ' was expected',
+          'This is not a normal space. It usually comes from copy-pasting (web page, chat, Word). Use the Fix button to replace it with a regular space.');
+      }
+      if (ch === "'") fail(i, "Single quote ' found where " + what + ' was expected', 'JSON strings and property names must use double quotes ("), not single quotes.');
+      if (ch === '/') fail(i, 'Comments are not allowed in JSON', 'Remove the // or /* */ comment.');
+      const open = stack[stack.length - 1];
+      if (ch === ':' && open && open.ch === '[') fail(i, "Unexpected ':' inside an array", 'A "name": value pair belongs inside { }. An earlier ] or } may be misplaced, or a { is missing.');
+      fail(i, "Unexpected character '" + ch + "' where " + what + ' was expected');
+    };
+
+    const parseString = () => {
+      const start = i;
+      i++;
+      while (true) {
+        if (i >= n) fail(start, 'Unterminated string — the closing " is missing', 'This string starts here but never ends.');
+        const c = src[i];
+        if (c === '"') { i++; return; }
+        if (c === '\\') {
+          const e = src[i + 1];
+          if (e === undefined) fail(start, 'Unterminated string — the closing " is missing');
+          if (e === 'u') {
+            if (!/^[0-9a-fA-F]{4}$/.test(src.substr(i + 2, 4))) fail(i, 'Invalid \\u escape — it needs exactly 4 hex digits', 'Example: \\u00e9');
+            i += 6;
+          } else if ('"\\/bfnrt'.indexOf(e) !== -1) {
+            i += 2;
+          } else {
+            fail(i, 'Invalid escape sequence \\' + e, 'A backslash must be written as \\\\ (common in Windows paths like C:\\\\temp). Valid escapes: \\" \\\\ \\/ \\b \\f \\n \\r \\t \\uXXXX');
+          }
+          continue;
+        }
+        if (c === '\n' || c === '\r') fail(i, 'Line break inside a string', 'Strings cannot span lines. Use \\n for a new line, or check for a missing closing " on the line where the string starts.');
+        if (c < ' ') fail(i, 'Raw control character inside a string (U+' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0') + ')', 'Escape it, e.g. a tab must be written as \\t.');
+        i++;
+      }
+    };
+
+    const parseNumber = () => {
+      const re = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+      re.lastIndex = i;
+      const m = re.exec(src);
+      if (!m) fail(i, 'Invalid number', 'A number needs digits after "-".');
+      i += m[0].length;
+      const next = src[i];
+      if (next !== undefined && /[0-9]/.test(next)) fail(i, 'Leading zeros are not allowed in numbers', 'Write 7 instead of 07, or put the value in quotes if it is an ID.');
+      if (next === '.') fail(i, 'A decimal point needs digits after it', 'Write 1.0 instead of 1.');
+    };
+
+    const parseValue = () => {
+      skipWs();
+      if (i >= n) eof();
+      const c = src[i];
+      if (c === '{') return parseObject();
+      if (c === '[') return parseArray();
+      if (c === '"') return parseString();
+      if (c === '-' || (c >= '0' && c <= '9')) return parseNumber();
+      if (/[A-Za-z_$]/.test(c)) {
+        const word = /[A-Za-z_$][\w$]*/.exec(src.substr(i))[0];
+        if (word === 'true' || word === 'false' || word === 'null') { i += word.length; return; }
+        const lower = word.toLowerCase();
+        if (lower === 'true' || lower === 'false' || lower === 'null') fail(i, "'" + word + "' must be written in lowercase", 'Use ' + lower + '.');
+        if (word === 'undefined' || word === 'NaN' || word === 'Infinity') fail(i, "'" + word + "' is not valid JSON", 'Use null, or remove the property.');
+        if (word === 'None') fail(i, "'None' is not valid JSON", 'Use null.');
+        fail(i, "Unexpected text '" + word + "' — a value was expected", 'Text values must be wrapped in double quotes: "' + word + '".');
+      }
+      if (c === '+' || c === '.') fail(i, "A number cannot start with '" + c + "'", c === '+' ? 'Remove the + sign.' : 'Write 0.5 instead of .5.');
+      if (c === ']' || c === '}' || c === ',' || c === ':') {
+        fail(i, "Unexpected '" + c + "' — a value was expected", c === ']' || c === '}' ? 'There is probably a trailing comma or a missing value before this.' : 'A value is missing here.');
+      }
+      unexpected('a value');
+    };
+
+    const parseObject = () => {
+      stack.push({ ch: '{', pos: i });
+      i++;
+      skipWs();
+      if (src[i] === '}') { i++; stack.pop(); return; }
+      let commaPos = -1;
+      while (true) {
+        skipWs();
+        if (i >= n) eof();
+        if (src[i] !== '"') {
+          if (src[i] === '}' && commaPos !== -1) fail(commaPos, 'Trailing comma before }', 'JSON does not allow a comma after the last property. Remove this comma.');
+          if (/[A-Za-z_$0-9]/.test(src[i])) {
+            const key = /[\w$]+/.exec(src.substr(i))[0];
+            fail(i, "Property name '" + key + "' is not wrapped in double quotes", 'Write "' + key + '" instead of ' + key + '.');
+          }
+          unexpected('a double-quoted property name');
+        }
+        parseString();
+        skipWs();
+        if (i >= n) eof();
+        if (src[i] !== ':') {
+          if (self._charInfo(src[i]) || src[i] === "'") unexpected("':'");
+          fail(i, "Expected ':' after the property name", 'Each property needs the form "name": value.');
+        }
+        i++;
+        parseValue();
+        lastEnd = i;
+        skipWs();
+        if (i >= n) eof();
+        if (src[i] === ',') { commaPos = i; i++; continue; }
+        if (src[i] === '}') { i++; stack.pop(); return; }
+        if (src[i] === '"' || /[\w\-{\[]/.test(src[i])) fail(lastEnd, 'Missing comma between properties', "Add a ',' right after the previous value.");
+        unexpected("',' or '}'");
+      }
+    };
+
+    const parseArray = () => {
+      stack.push({ ch: '[', pos: i });
+      i++;
+      skipWs();
+      if (src[i] === ']') { i++; stack.pop(); return; }
+      let commaPos = -1;
+      while (true) {
+        skipWs();
+        if (i >= n) eof();
+        if (src[i] === ']' && commaPos !== -1) fail(commaPos, 'Trailing comma before ]', 'JSON does not allow a comma after the last item. Remove this comma.');
+        parseValue();
+        lastEnd = i;
+        skipWs();
+        if (i >= n) eof();
+        if (src[i] === ',') { commaPos = i; i++; continue; }
+        if (src[i] === ']') { i++; stack.pop(); return; }
+        if (src[i] === '"' || /[\w\-{\[]/.test(src[i])) fail(lastEnd, 'Missing comma between items', "Add a ',' right after the previous item.");
+        unexpected("',' or ']'");
+      }
+    };
+
+    try {
+      parseValue();
+      skipWs();
+      if (i < n) {
+        if (self._charInfo(src[i])) unexpected('the end of the JSON');
+        fail(i, 'Unexpected data after the end of the JSON', 'Only one JSON value is allowed. For several objects, wrap them in [ ] and separate them with commas. An extra } or ] can also cause this.');
+      }
+    } catch (err) {
+      if (err && typeof err.pos === 'number') return err;
+      throw err;
+    }
+    return null;
+  },
+
+  // Replace non-standard whitespace and zero-width characters (and, optionally,
+  // curly quotes) so pasted JSON becomes parseable. Returns { text, count }.
+  cleanInvisible(input, opts) {
+    const fixQuotes = !!(opts && opts.smartQuotes);
+    let count = 0;
+    const text = input.replace(/[\u00A0\u1680\u2000-\u200D\u2028\u2029\u202F\u205F\u2060\u3000\uFEFF\u201C\u201D\u2018\u2019]/g, (ch) => {
+      if (this._SMART_QUOTES.test(ch)) {
+        if (!fixQuotes) return ch;
+        count++;
+        return '"';
+      }
+      count++;
+      return /[\u200B-\u200D\u2060\uFEFF]/.test(ch) ? '' : ' ';
+    });
+    return { text, count };
+  },
+
   _parseError(e, input) {
     const msg = e.message;
-    // Try to extract position from error message
-    const posMatch = msg.match(/position\s+(\d+)/i);
-    let line = null;
-    let col = null;
+    let pos = null;
+    let message = msg;
+    let hint = '';
 
-    if (posMatch) {
-      const pos = parseInt(posMatch[1]);
-      const upToPos = input.substring(0, pos);
-
-      // ⚡ Bolt: Fast line counting using indexOf instead of regex
-      line = 1;
-      let newLinePos = upToPos.indexOf('\n');
-      while (newLinePos !== -1) {
-        line++;
-        newLinePos = upToPos.indexOf('\n', newLinePos + 1);
-      }
-
-      col = pos - upToPos.lastIndexOf('\n');
+    // 1. Our own strict scanner: browser independent, with explanation + hint
+    let diag = null;
+    try { diag = this.diagnose(input); } catch (_) { diag = null; }
+    if (diag) {
+      pos = diag.pos;
+      message = diag.message;
+      hint = diag.hint;
+    } else {
+      // 2. Fall back to the offset the engine reported (V8: "position N")
+      const posMatch = msg.match(/position\s+(\d+)/i);
+      if (posMatch) pos = Math.min(parseInt(posMatch[1], 10), input.length);
     }
 
-    return { message: msg, line, col };
+    let line = null;
+    let col = null;
+    let snippet = null;
+    let char = null;
+
+    if (pos !== null) {
+      // ⚡ Bolt: Fast line counting using indexOf instead of regex
+      line = 1;
+      let lastNl = -1;
+      let nl = input.indexOf('\n');
+      while (nl !== -1 && nl < pos) {
+        line++;
+        lastNl = nl;
+        nl = input.indexOf('\n', nl + 1);
+      }
+      col = pos - lastNl;
+
+      // Context snippet: the offending line (windowed when very long)
+      let lineEnd = input.indexOf('\n', pos);
+      if (lineEnd === -1) lineEnd = input.length;
+      const lineStart = lastNl + 1;
+      const WINDOW = 40;
+      const from = Math.max(lineStart, pos - WINDOW);
+      const to = Math.min(lineEnd, pos + 1 + WINDOW);
+      const bad = pos < input.length ? input[pos] : '';
+      char = this._charInfo(bad);
+      let shown;
+      if (pos >= input.length) shown = '‹end of input›';
+      else if (char) shown = '[' + char.code + ']';
+      else if (bad === '\n' || bad === '\r') shown = '↵';
+      else if (bad === '\t') shown = '→';
+      else if (bad === ' ') shown = '␣';
+      else shown = bad;
+      snippet = {
+        before: (from > lineStart ? '…' : '') + input.slice(from, pos).replace(/\r/g, ''),
+        bad: shown,
+        after: input.slice(Math.min(pos + 1, to), to).replace(/\r/g, '') + (to < lineEnd ? '…' : '')
+      };
+    }
+
+    return {
+      message,
+      line,
+      col,
+      pos,
+      hint,
+      snippet,
+      char,
+      // true when the text contains characters the Fix button can repair
+      fixable: /[\u00A0\u1680\u2000-\u200D\u2028\u2029\u202F\u205F\u2060\u3000\uFEFF]/.test(input) ||
+        (!!(char && char.smartQuote))
+    };
   }
 };
 
@@ -2978,6 +3261,7 @@ function odinApp() {
     jsonOutput: '',
     jsonOutputHtml: '',
     jsonValidation: { valid: null, error: null },
+    jsonFixedCount: 0,
     // Form / Table / Tree views (see Odin.JsonTree)
     jsonMode: (() => {
       const m = Odin.Storage.get('json_mode', 'text');
@@ -3611,6 +3895,7 @@ function odinApp() {
     validateJson() {
       const { parsed, ...validation } = Odin.JsonFormatter.validate(this.jsonInput);
       this.jsonValidation = validation;
+      if (validation.valid !== true) this.jsonFixedCount = 0;
       // Keep the Form/Table document in sync (held outside reactive state)
       Odin.JsonTree._ready = validation.valid === true;
       Odin.JsonTree._doc = validation.valid === true ? parsed : null;
@@ -3670,6 +3955,46 @@ function odinApp() {
       this.$nextTick(() => {
         this.syncJsonLineNumbers();
         this.syncJsonOutputLineNumbers();
+      });
+    },
+
+    // ---- JSON error locator ----
+    // Jump to the exact character that makes the JSON invalid: switches to the
+    // Text tab, scrolls the input to that spot and selects the character.
+    goToJsonError() {
+      const err = this.jsonValidation && this.jsonValidation.error;
+      if (!err || typeof err.pos !== 'number') return;
+      if (this.jsonMode !== 'text') this.setJsonMode('text');
+      this.$nextTick(() => {
+        const ta = this.$refs && this.$refs.jsonInput;
+        if (!ta) return;
+        const full = ta.value;
+        const pos = Math.min(err.pos, full.length);
+        // Measure how far down the caret is (textarea wraps long lines), then
+        // restore the text and centre that spot in the viewport.
+        ta.value = full.slice(0, pos);
+        const caretY = ta.scrollHeight;
+        ta.value = full;
+        ta.focus();
+        ta.setSelectionRange(pos, Math.min(pos + 1, full.length));
+        ta.scrollTop = Math.max(0, caretY - ta.clientHeight / 2);
+        this.syncJsonLineNumbers();
+      });
+    },
+
+    // Replace non-breaking spaces / zero-width characters (and curly quotes
+    // when they are the culprit) with their plain equivalents.
+    fixJsonInvisible() {
+      const err = this.jsonValidation && this.jsonValidation.error;
+      const res = Odin.JsonFormatter.cleanInvisible(this.jsonInput, {
+        smartQuotes: !!(err && err.char && err.char.smartQuote)
+      });
+      if (res.count === 0) return;
+      this.jsonInput = res.text;
+      this.jsonFixedCount = res.count;
+      this.validateJson();
+      this.$nextTick(() => {
+        if (this.jsonValidation.valid === false) this.goToJsonError();
       });
     },
 
