@@ -3,13 +3,14 @@
    Cache-first strategy for offline PWA support
    ================================================================ */
 
-const CACHE_NAME = 'odin-toolkit-v10';
+const CACHE_NAME = 'odin-toolkit-v11';
 
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './css/valhalla.css',
+  './css/ios-glass.css',
   './js/odin.js',
   './vendor/alpine.min.js',
   './vendor/tailwindcss.js',

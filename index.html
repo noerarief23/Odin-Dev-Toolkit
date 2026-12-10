@@ -7,7 +7,7 @@
   <meta name="description" content="Odin Dev Toolkit: 18 developer tools — Productive Timer, Regex Tester, QR Code, JSON/XML Formatter, Diff Checker, Password Guard, Model Generator, JWT Explorer, Image Shrink, Case Converter, Flex/Grid Lab, Base64 Codec, URL Encoder, Timestamp Converter, UUID Generator, Hash Generator, YAML Converter. 100% client-side, offline-ready.">
   <meta name="keywords" content="developer tools, productive timer, focus timer, regex tester, qr code generator, json formatter, xml formatter, diff checker, password generator, model generator, odin">
   <meta name="author" content="Odin Dev Toolkit">
-  <meta name="theme-color" content="#020617">
+  <meta name="theme-color" content="#080812">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:;">
 
   <!-- Open Graph -->
@@ -48,8 +48,14 @@
               700: '#b91c1c',
             }
           },
+          borderRadius: {
+            md: '0.625rem',
+            lg: '0.875rem',
+            xl: '1.25rem',
+            '2xl': '1.75rem',
+          },
           fontFamily: {
-            sans: ['Inter', 'system-ui', 'sans-serif'],
+            sans: ['-apple-system', 'BlinkMacSystemFont', 'SF Pro Text', 'Inter', 'system-ui', 'sans-serif'],
             mono: ['JetBrains Mono', 'Fira Code', 'monospace'],
           }
         }
@@ -62,9 +68,12 @@
 
   <!-- Valhalla Theme -->
   <link rel="stylesheet" href="css/valhalla.css">
+
+  <!-- iOS glass skin -->
+  <link rel="stylesheet" href="css/ios-glass.css">
 </head>
 
-<body class="h-full font-sans bg-grid" :class="darkMode ? 'dark bg-valhalla-950 text-slate-200' : 'bg-slate-50 text-slate-800'" x-data="odinApp()" x-init="init()">
+<body class="h-full font-sans bg-grid" :class="darkMode ? 'dark' : ''" x-data="odinApp()" x-init="init()">
 
   <!-- ============================================================
        MOBILE SIDEBAR OVERLAY
@@ -348,7 +357,7 @@
   <!-- ============================================================
        MAIN CONTENT
        ============================================================ -->
-  <main class="lg:pl-64 min-h-screen">
+  <main class="lg:pl-[17.5rem] min-h-screen">
 
     <!-- Top Bar (Mobile) -->
     <header class="lg:hidden sticky top-0 z-30 glass-strong px-4 py-3 flex items-center gap-3">
@@ -441,7 +450,7 @@
         </div>
 
         <!-- Mode Tabs -->
-        <div class="flex flex-wrap gap-2 mb-8">
+        <div class="segmented mb-8">
           <button
             @click="pomoSwitchMode('focus')"
             class="pomo-mode-btn"
@@ -825,7 +834,7 @@
             <!-- Highlighted Output -->
             <div>
               <div class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">Highlighted Matches</div>
-              <div class="bg-slate-50 dark:bg-slate-900/80 border border-slate-300 dark:border-slate-700 rounded-lg p-4 min-h-[12rem] max-h-[20rem] overflow-auto font-mono text-sm leading-relaxed whitespace-pre-wrap break-words">
+              <div class="ios-well p-4 min-h-[12rem] max-h-[20rem] overflow-auto font-mono text-sm leading-relaxed whitespace-pre-wrap break-words">
                 <template x-if="!regexResult.html"><div class="flex flex-col items-center justify-center h-full text-slate-500 dark:text-slate-400 min-h-[10rem]">
                   <i data-lucide="regex" class="w-10 h-10 mb-2 opacity-20"></i>
                   <p class="text-sm">Results will appear here...</p>
@@ -1013,7 +1022,7 @@
         <p class="text-xs text-emerald-400 mb-3" x-show="jsonFixedCount > 0 && jsonValidation.valid === true" x-text="'Fixed ' + jsonFixedCount + ' invisible / curly character(s). JSON is now valid.'"></p>
 
         <!-- View Mode Tabs -->
-        <div class="flex items-center flex-wrap gap-1 border-b border-slate-800 mb-4" role="tablist" aria-label="JSON view mode">
+        <div class="segmented mb-4" role="tablist" aria-label="JSON view mode">
           <button type="button" role="tab" :aria-selected="jsonMode === 'text'" @click="setJsonMode('text')" :class="jsonMode === 'text' ? 'active' : ''" class="tab-btn">Text</button>
           <button type="button" role="tab" :aria-selected="jsonMode === 'form'" @click="setJsonMode('form')" :class="jsonMode === 'form' ? 'active' : ''" class="tab-btn">Form View</button>
           <button type="button" role="tab" :aria-selected="jsonMode === 'table'" @click="setJsonMode('table')" :class="jsonMode === 'table' ? 'active' : ''" class="tab-btn">Table View</button>
@@ -1849,7 +1858,7 @@ Example:
           <!-- Output -->
           <div>
             <!-- Language Tabs -->
-            <div class="flex items-center border-b border-slate-800 mb-0">
+            <div class="segmented segmented-full">
               <button
                 @click="modelActiveTab = 'csharp'"
                 :class="modelActiveTab === 'csharp' ? 'active' : ''"
@@ -1879,7 +1888,7 @@ Example:
             </div>
 
             <!-- C# Output -->
-            <div x-show="modelActiveTab === 'csharp'" class="code-output h-[32rem] overflow-auto rounded-t-none">
+            <div x-show="modelActiveTab === 'csharp'" class="code-output h-[32rem] overflow-auto">
               <template x-if="!modelOutputHtml.csharp"><div class="flex flex-col items-center justify-center h-full text-slate-500 dark:text-slate-400 min-h-[10rem]">
                   <i data-lucide="file-code-2" class="w-10 h-10 mb-2 opacity-20"></i>
                   <p class="text-sm">Generated C# code will appear here...</p>
@@ -1888,7 +1897,7 @@ Example:
             </div>
 
             <!-- Go Output -->
-            <div x-show="modelActiveTab === 'go'" class="code-output h-[32rem] overflow-auto rounded-t-none">
+            <div x-show="modelActiveTab === 'go'" class="code-output h-[32rem] overflow-auto">
               <template x-if="!modelOutputHtml.go"><div class="flex flex-col items-center justify-center h-full text-slate-500 dark:text-slate-400 min-h-[10rem]">
                   <i data-lucide="file-code-2" class="w-10 h-10 mb-2 opacity-20"></i>
                   <p class="text-sm">Generated Go code will appear here...</p>
@@ -1897,7 +1906,7 @@ Example:
             </div>
 
             <!-- Python Output -->
-            <div x-show="modelActiveTab === 'python'" class="code-output h-[32rem] overflow-auto rounded-t-none">
+            <div x-show="modelActiveTab === 'python'" class="code-output h-[32rem] overflow-auto">
               <template x-if="!modelOutputHtml.python"><div class="flex flex-col items-center justify-center h-full text-slate-500 dark:text-slate-400 min-h-[10rem]">
                   <i data-lucide="file-code-2" class="w-10 h-10 mb-2 opacity-20"></i>
                   <p class="text-sm">Generated Python code will appear here...</p>
@@ -1906,7 +1915,7 @@ Example:
             </div>
 
             <!-- PHP Output -->
-            <div x-show="modelActiveTab === 'php'" class="code-output h-[32rem] overflow-auto rounded-t-none">
+            <div x-show="modelActiveTab === 'php'" class="code-output h-[32rem] overflow-auto">
               <template x-if="!modelOutputHtml.php"><div class="flex flex-col items-center justify-center h-full text-slate-500 dark:text-slate-400 min-h-[10rem]">
                   <i data-lucide="file-code-2" class="w-10 h-10 mb-2 opacity-20"></i>
                   <p class="text-sm">Generated PHP code will appear here...</p>
@@ -2105,7 +2114,7 @@ Example:
             <div class="flex flex-wrap items-end gap-4">
               <div>
                 <div class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">Format</div>
-                <div class="flex gap-1">
+                <div class="segmented">
                   <button
                     @click="imgFormat = 'image/webp'"
                     :class="imgFormat === 'image/webp' ? 'active' : ''"
@@ -2198,7 +2207,7 @@ Example:
         <!-- Mode Selector -->
         <div class="mb-4">
           <div class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">Conversion Mode</div>
-          <div class="flex flex-wrap gap-1.5">
+          <div class="segmented">
             <template x-for="m in [
               {key:'upper', label:'UPPER'},
               {key:'lower', label:'lower'},
@@ -2247,7 +2256,7 @@ Example:
             id="case-output"
             x-model="caseOutput"
             readonly
-            class="textarea-valhalla w-full h-36 font-mono text-sm bg-slate-100 dark:bg-slate-900/50"
+            class="textarea-valhalla w-full h-36 font-mono text-sm"
             placeholder="Converted text will appear here..."
           ></textarea>
         </div>
@@ -2274,7 +2283,7 @@ Example:
         </div>
 
         <!-- Mode Tabs -->
-        <div class="flex gap-1.5 mb-5">
+        <div class="segmented mb-5">
           <button
             @click="flexGridMode = 'flex'"
             :class="flexGridMode === 'flex' ? 'active' : ''"
@@ -2428,7 +2437,7 @@ Example:
 
         <!-- Mode Tabs -->
         <div class="flex flex-wrap items-center gap-3 mb-5">
-          <div class="flex gap-1.5">
+          <div class="segmented">
             <button
               @click="b64SwitchMode('encode')"
               :class="b64Mode === 'encode' ? 'active' : ''"
@@ -2480,7 +2489,7 @@ Example:
               id="b64-output"
               x-model="b64Output"
               readonly
-              class="textarea-valhalla w-full h-36 font-mono text-sm bg-slate-100 dark:bg-slate-900/50"
+              class="textarea-valhalla w-full h-36 font-mono text-sm"
               placeholder="Output will appear here..."
             ></textarea>
           </div>
@@ -2583,7 +2592,7 @@ Example:
         </div>
 
         <!-- Mode Tabs -->
-        <div class="flex gap-1.5 mb-5">
+        <div class="segmented mb-5">
           <button
             @click="urlSwitchMode('encode')"
             :class="urlMode === 'encode' ? 'active' : ''"
@@ -2624,7 +2633,7 @@ Example:
               id="url-output"
               x-model="urlOutput"
               readonly
-              class="textarea-valhalla w-full h-36 font-mono text-sm bg-slate-100 dark:bg-slate-900/50"
+              class="textarea-valhalla w-full h-36 font-mono text-sm"
               placeholder="Output will appear here..."
             ></textarea>
           </div>
@@ -2739,11 +2748,11 @@ Example:
                 <div class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">Result</div>
                 <div class="space-y-1.5">
                   <div class="text-xs text-slate-600 dark:text-slate-500">ISO 8601</div>
-                  <div class="text-sm font-mono text-slate-800 dark:text-slate-200 bg-slate-100 dark:bg-slate-900/50 rounded px-2 py-1.5" x-text="tsToDateISO"></div>
+                  <div class="text-sm font-mono text-slate-800 dark:text-slate-200 ios-well rounded px-2 py-1.5" x-text="tsToDateISO"></div>
                   <div class="text-xs text-slate-600 dark:text-slate-500 mt-2">Local</div>
-                  <div class="text-sm font-mono text-slate-800 dark:text-slate-200 bg-slate-100 dark:bg-slate-900/50 rounded px-2 py-1.5" x-text="tsToDateLocal"></div>
+                  <div class="text-sm font-mono text-slate-800 dark:text-slate-200 ios-well rounded px-2 py-1.5" x-text="tsToDateLocal"></div>
                   <div class="text-xs text-slate-600 dark:text-slate-500 mt-2">UTC</div>
-                  <div class="text-sm font-mono text-slate-800 dark:text-slate-200 bg-slate-100 dark:bg-slate-900/50 rounded px-2 py-1.5" x-text="tsToDateUTC"></div>
+                  <div class="text-sm font-mono text-slate-800 dark:text-slate-200 ios-well rounded px-2 py-1.5" x-text="tsToDateUTC"></div>
                 </div>
               </div>
               <div x-show="tsToDateError" class="error-badge text-xs" x-text="tsToDateError"></div>
@@ -2768,9 +2777,9 @@ Example:
                 <div class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">Result</div>
                 <div class="space-y-1.5">
                   <div class="text-xs text-slate-600 dark:text-slate-500">Unix (seconds)</div>
-                  <div class="text-sm font-mono text-gold-400 bg-slate-100 dark:bg-slate-900/50 rounded px-2 py-1.5" x-text="tsToTimestampUnix"></div>
+                  <div class="text-sm font-mono text-gold-400 ios-well rounded px-2 py-1.5" x-text="tsToTimestampUnix"></div>
                   <div class="text-xs text-slate-600 dark:text-slate-500 mt-2">Unix (milliseconds)</div>
-                  <div class="text-sm font-mono text-gold-400 bg-slate-100 dark:bg-slate-900/50 rounded px-2 py-1.5" x-text="tsToTimestampUnixMs"></div>
+                  <div class="text-sm font-mono text-gold-400 ios-well rounded px-2 py-1.5" x-text="tsToTimestampUnixMs"></div>
                 </div>
               </div>
             </div>
@@ -2843,7 +2852,7 @@ Example:
                 </button>
               </div>
             </div>
-            <div class="bg-slate-100 dark:bg-slate-900/50 rounded-lg p-4 font-mono text-lg text-center text-gold-400 select-all" x-text="uuidCurrent || 'Click Generate to create UUID'"></div>
+            <div class="ios-well rounded-lg p-4 font-mono text-lg text-center text-gold-400 select-all" x-text="uuidCurrent || 'Click Generate to create UUID'"></div>
           </div>
 
           <!-- Bulk Generator -->
@@ -2872,7 +2881,7 @@ Example:
                 </button>
               </div>
             </div>
-            <div x-show="uuidBulkList.length > 0" class="bg-slate-100 dark:bg-slate-900/50 rounded-lg p-4 max-h-64 overflow-auto">
+            <div x-show="uuidBulkList.length > 0" class="ios-well rounded-lg p-4 max-h-64 overflow-auto">
               <div class="font-mono text-xs space-y-1">
                 <template x-for="(uuid, idx) in uuidBulkList" :key="idx">
                   <div class="text-slate-700 dark:text-slate-300 hover:text-gold-400 cursor-pointer" @click="uuidCurrent = uuid; uuidCopy()" x-text="uuid"></div>
@@ -2944,7 +2953,7 @@ Example:
 
         <div class="max-w-4xl space-y-6">
           <!-- Mode Tabs -->
-          <div class="flex gap-1.5">
+          <div class="segmented">
             <button
               @click="hashMode = 'sha256'; hashCompute()"
               :class="hashMode === 'sha256' ? 'active' : ''"
@@ -2998,7 +3007,7 @@ Example:
                 </button>
               </div>
             </div>
-            <div class="bg-slate-100 dark:bg-slate-900/50 rounded-lg p-4 min-h-[4rem] flex items-center">
+            <div class="ios-well rounded-lg p-4 min-h-[4rem] flex items-center">
               <div class="font-mono text-sm text-gold-400 break-all select-all" x-text="hashOutput || 'Hash will appear here...'"></div>
             </div>
           </div>
@@ -3080,7 +3089,7 @@ Example:
 
         <div class="space-y-6">
           <!-- Mode Tabs -->
-          <div class="flex gap-1.5">
+          <div class="segmented">
             <button
               @click="yamlMode = 'yaml2json'; yamlConvert()"
               :class="yamlMode === 'yaml2json' ? 'active' : ''"
@@ -3150,7 +3159,7 @@ Example:
               </div>
               <div x-show="yamlPathResult">
                 <div class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">Query Result</div>
-                <div class="bg-slate-100 dark:bg-slate-900/50 rounded-lg p-3 font-mono text-sm text-slate-800 dark:text-slate-200" x-text="yamlPathResult"></div>
+                <div class="ios-well rounded-lg p-3 font-mono text-sm text-slate-800 dark:text-slate-200" x-text="yamlPathResult"></div>
               </div>
               <div x-show="yamlPathError" class="error-badge text-xs" x-text="yamlPathError"></div>
             </div>
