@@ -934,6 +934,40 @@ textarea.jf-input { font-family: 'JetBrains Mono', monospace; resize: vertical; 
 
 .jf-pager { display: flex; align-items: center; justify-content: center; gap: 0.75rem; margin-top: 1rem; font-size: 0.8125rem; }
 
+/* ---- JSON error locator ---- */
+.json-error-panel {
+  margin-bottom: 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid rgba(220, 38, 38, 0.35);
+  border-left-width: 3px;
+  border-radius: 0.5rem;
+  background: rgba(220, 38, 38, 0.08);
+}
+.json-error-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.json-error-loc { font-size: 0.8125rem; font-weight: 600; color: var(--crimson-500); }
+.json-error-pos { font-weight: 400; opacity: 0.75; }
+.json-error-msg { margin: 0.5rem 0 0; font-size: 0.875rem; font-weight: 500; }
+.json-error-snippet {
+  margin: 0.5rem 0 0;
+  padding: 0.5rem 0.75rem;
+  overflow-x: auto;
+  white-space: pre;
+  border-radius: 0.375rem;
+  background: rgba(2, 6, 23, 0.6);
+  color: #e2e8f0;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+.json-error-snippet mark {
+  padding: 0 0.15rem;
+  border-radius: 0.2rem;
+  background: rgba(220, 38, 38, 0.85);
+  color: #fff;
+  outline: 1px solid #fca5a5;
+}
+.json-error-hint { margin: 0.5rem 0 0; font-size: 0.8125rem; opacity: 0.85; }
+
 /* ---- Error Indicator ---- */
 .error-badge {
   background: rgba(220, 38, 38, 0.15);

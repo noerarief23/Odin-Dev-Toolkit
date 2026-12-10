@@ -976,12 +976,41 @@
               <template x-if="jsonValidation.valid === false">
                 <div class="error-badge flex items-center gap-1.5">
                   <i data-lucide="alert-circle" class="w-3.5 h-3.5"></i>
-                  <span x-text="jsonValidation.error ? (jsonValidation.error.line ? 'Error at line ' + jsonValidation.error.line + ': ' : '') + jsonValidation.error.message : 'Invalid JSON'"></span>
+                  <span x-text="jsonValidation.error && jsonValidation.error.line ? 'Invalid JSON — line ' + jsonValidation.error.line + ', column ' + jsonValidation.error.col : 'Invalid JSON'"></span>
                 </div>
               </template>
             </div>
           </div>
         </div>
+
+        <!-- Error locator: exactly where the JSON breaks -->
+        <template x-if="jsonValidation.valid === false && jsonValidation.error">
+          <div class="json-error-panel" role="alert">
+            <div class="json-error-head">
+              <div class="json-error-loc">
+                <template x-if="jsonValidation.error.line">
+                  <span>Line <b x-text="jsonValidation.error.line"></b>, column <b x-text="jsonValidation.error.col"></b> <span class="json-error-pos">(character <span x-text="jsonValidation.error.pos + 1"></span>)</span></span>
+                </template>
+                <template x-if="!jsonValidation.error.line">
+                  <span>Location unknown</span>
+                </template>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" x-show="jsonValidation.error.pos !== null" @click="goToJsonError()" class="btn-outline text-xs py-1 px-2.5">Go to error</button>
+                <button type="button" x-show="jsonValidation.error.fixable" @click="fixJsonInvisible()" class="btn-gold text-xs py-1 px-2.5">Fix invisible / curly characters</button>
+              </div>
+            </div>
+            <p class="json-error-msg" x-text="jsonValidation.error.message"></p>
+            <template x-if="jsonValidation.error.snippet">
+              <pre class="json-error-snippet"><code><span x-text="jsonValidation.error.snippet.before"></span><mark x-text="jsonValidation.error.snippet.bad"></mark><span x-text="jsonValidation.error.snippet.after"></span></code></pre>
+            </template>
+            <template x-if="jsonValidation.error.char">
+              <p class="json-error-hint"><b>Character:</b> <span x-text="jsonValidation.error.char.code + ' — ' + jsonValidation.error.char.name"></span></p>
+            </template>
+            <p class="json-error-hint" x-show="jsonValidation.error.hint" x-text="jsonValidation.error.hint"></p>
+          </div>
+        </template>
+        <p class="text-xs text-emerald-400 mb-3" x-show="jsonFixedCount > 0 && jsonValidation.valid === true" x-text="'Fixed ' + jsonFixedCount + ' invisible / curly character(s). JSON is now valid.'"></p>
 
         <!-- View Mode Tabs -->
         <div class="flex items-center flex-wrap gap-1 border-b border-slate-800 mb-4" role="tablist" aria-label="JSON view mode">

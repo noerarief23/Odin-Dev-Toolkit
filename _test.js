@@ -439,6 +439,71 @@ describe('Odin.JsonFormatter', () => {
   });
 });
 
+describe('Odin.JsonFormatter error locator', () => {
+  const err = (src) => Odin.JsonFormatter.validate(src).error;
+
+  it('pinpoints a non-breaking space (invisible copy-paste char)', () => {
+    const src = '{"a": "x",\u00A0\u00A0"b": 1}';
+    const e = err(src);
+    assertEqual(e.pos, 10);
+    assertEqual(e.line, 1);
+    assertEqual(e.col, 11);
+    assertEqual(e.char.code, 'U+00A0');
+    assert(e.fixable);
+  });
+
+  it('cleanInvisible makes the pasted JSON valid again', () => {
+    const src = '{"a": "x",\u00A0\u00A0"b": 1}';
+    const r = Odin.JsonFormatter.cleanInvisible(src);
+    assertEqual(r.count, 2);
+    assertEqual(Odin.JsonFormatter.validate(r.text).valid, true);
+  });
+
+  it('reports trailing comma at the comma itself', () => {
+    const e = err('{\n "a": 1,\n "b": 2,\n}');
+    assertEqual(e.line, 3);
+    assertEqual(e.col, 8);
+    assert(/Trailing comma/.test(e.message));
+  });
+
+  it('reports a missing comma on the previous value', () => {
+    const e = err('{\n "a": 1\n "b": 2\n}');
+    assertEqual(e.line, 2);
+    assert(/Missing comma/.test(e.message));
+  });
+
+  it('flags single quotes, unquoted keys and comments', () => {
+    assert(/Single quote/.test(err("{'a':1}").message));
+    assert(/not wrapped in double quotes/.test(err('{a:1}').message));
+    assert(/Comments/.test(err('{"a":1 // x\n}').message));
+  });
+
+  it('points to the unclosed bracket when input ends early', () => {
+    const e = err('{"a": [1, 2');
+    assert(/never closed/.test(e.message));
+  });
+
+  it('curly quotes are fixable only when asked', () => {
+    const src = '{\u201Ca\u201D: 1}';
+    assertEqual(Odin.JsonFormatter.cleanInvisible(src).count, 0);
+    const r = Odin.JsonFormatter.cleanInvisible(src, { smartQuotes: true });
+    assertEqual(Odin.JsonFormatter.validate(r.text).valid, true);
+  });
+
+  it('diagnose agrees with JSON.parse on mutated inputs', () => {
+    const base = '{"a":1,"b":[1,2,{"c":"x\\ny","d":null}],"e":true,"f":-1.5e3}';
+    const junk = ['{', '}', '[', ']', ',', ':', '"', "'", ' ', '\\', 'a', '1', '\u00A0', '/'];
+    for (let t = 0; t < 3000; t++) {
+      let s = base;
+      const p = (t * 7919) % (s.length + 1);
+      s = t % 2 ? s.slice(0, p) + junk[t % junk.length] + s.slice(p) : s.slice(0, p) + s.slice(p + 1);
+      let ok = true;
+      try { JSON.parse(s); } catch (e) { ok = false; }
+      assertEqual(Odin.JsonFormatter.diagnose(s) === null, ok, 'mismatch for ' + JSON.stringify(s));
+    }
+  });
+});
+
 describe('Odin.DiffChecker (Myers LCS)', () => {
   it('detects identical inputs', () => {
     const r = Odin.DiffChecker.compare('{"a":1}', '{"a":1}', 'json');
