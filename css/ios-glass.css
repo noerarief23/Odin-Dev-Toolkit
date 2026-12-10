@@ -25,11 +25,9 @@
   --lg-shadow: 0 10px 34px rgba(31, 38, 80, 0.11), 0 1px 3px rgba(31, 38, 80, 0.06);
   --lg-blur: blur(30px) saturate(180%);
 
-  --wall-base: #e8ebf5;
-  --wall-1: rgba(255, 176, 56, 0.50);
-  --wall-2: rgba(110, 96, 240, 0.40);
-  --wall-3: rgba(255, 72, 120, 0.28);
-  --wall-4: rgba(40, 180, 235, 0.42);
+  --wall-base: #eceef2;
+  --wall-1: rgba(245, 179, 1, 0.14);
+  --wall-2: rgba(100, 116, 139, 0.18);
 
   --glass-bg: var(--lg-bg);
   --glass-border: var(--lg-hairline);
@@ -59,10 +57,8 @@
   --lg-shadow: 0 12px 40px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.3);
 
   --wall-base: #080812;
-  --wall-1: rgba(255, 150, 20, 0.26);
-  --wall-2: rgba(94, 80, 230, 0.42);
-  --wall-3: rgba(225, 40, 100, 0.24);
-  --wall-4: rgba(20, 140, 220, 0.30);
+  --wall-1: rgba(255, 190, 40, 0.09);
+  --wall-2: rgba(100, 116, 160, 0.20);
 
   --glass-bg: var(--lg-bg);
   --glass-border: var(--lg-hairline);
@@ -92,7 +88,7 @@ html.dark {
   letter-spacing: -0.006em;
 }
 
-/* Colour blobs behind everything, so the glass has something to blur. */
+/* Two soft glows behind everything, so the glass has something to blur. */
 :root .bg-grid {
   background-image: none;
 }
@@ -104,10 +100,8 @@ html.dark {
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(38rem 38rem at 22% 6%, var(--wall-1), transparent 65%),
-    radial-gradient(48rem 48rem at 92% 14%, var(--wall-2), transparent 65%),
-    radial-gradient(40rem 40rem at 70% 96%, var(--wall-3), transparent 65%),
-    radial-gradient(44rem 44rem at 8% 82%, var(--wall-4), transparent 65%),
+    radial-gradient(48rem 48rem at 22% 4%, var(--wall-1), transparent 65%),
+    radial-gradient(56rem 56rem at 88% 90%, var(--wall-2), transparent 65%),
     var(--wall-base);
 }
 
