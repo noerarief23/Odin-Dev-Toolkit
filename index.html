@@ -345,7 +345,8 @@
           :aria-label="darkMode ? 'Switch to light mode' : 'Switch to dark mode'"
           title="Toggle theme"
         >
-          <i :data-lucide="darkMode ? 'sun' : 'moon'" class="w-4 h-4 text-gold-500"></i>
+          <span x-show="darkMode"><i data-lucide="sun" class="w-4 h-4 text-gold-500"></i></span>
+          <span x-show="!darkMode"><i data-lucide="moon" class="w-4 h-4 text-gold-500"></i></span>
         </button>
       </div>
     </div>
