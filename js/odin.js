@@ -54,6 +54,13 @@ Odin.Storage = {
 
   remove(key) {
     sessionStorage.removeItem(this._prefix + key);
+  },
+
+  /** Removes everything this app keeps for the tab, except the listed keys. */
+  clear(keep = []) {
+    Object.keys(sessionStorage)
+      .filter((key) => key.startsWith(this._prefix) && !keep.includes(key.slice(this._prefix.length)))
+      .forEach((key) => sessionStorage.removeItem(key));
   }
 };
 
@@ -164,6 +171,9 @@ Odin.Utils = {
     return out;
   },
 
+  /** Above this size, code is shown without highlighting to keep the page responsive. */
+  MAX_HIGHLIGHT_CHARS: 200000,
+
   /**
    * Sanitizes Prism output to prevent XSS.
    * Escapes un-tokenized `<` and `>` characters while preserving Prism's `<span>` tags.
@@ -244,6 +254,11 @@ Odin.Utils = {
     return str;
   }
 };
+
+// Prism adds a title attribute to XML entities, which sanitizePrismHtml rejects
+if (typeof Prism !== 'undefined' && Prism.hooks) {
+  Prism.hooks.add('wrap', (env) => { delete env.attributes.title; });
+}
 
 /* ================================================================
    Odin.Regex — Real-time regex tester
@@ -541,7 +556,7 @@ Odin.JsonFormatter = {
   highlight(code) {
     if (!code) return '';
     try {
-      if (typeof Prism !== 'undefined' && Prism.languages && Prism.languages.json) {
+      if (code.length <= Odin.Utils.MAX_HIGHLIGHT_CHARS && typeof Prism !== 'undefined' && Prism.languages && Prism.languages.json) {
         const html = Prism.highlight(code, Prism.languages.json, 'json');
         return Odin.Utils.sanitizePrismHtml(html);
       }
@@ -1312,7 +1327,7 @@ Odin.XmlFormatter = {
   highlight(code) {
     if (!code) return '';
     try {
-      if (typeof Prism !== 'undefined' && Prism.languages && Prism.languages.markup) {
+      if (code.length <= Odin.Utils.MAX_HIGHLIGHT_CHARS && typeof Prism !== 'undefined' && Prism.languages && Prism.languages.markup) {
         const html = Prism.highlight(code, Prism.languages.markup, 'markup');
         return Odin.Utils.sanitizePrismHtml(html);
       }
@@ -1447,7 +1462,8 @@ Odin.DiffChecker = {
       // ⚡ Bolt: Use a traditional for loop instead of .reduce()
       // to avoid closure allocation overhead and speed up recursive object sorting.
       const keys = Object.keys(value).sort();
-      const obj = {};
+      // No prototype, so that a "__proto__" key stays an ordinary key
+      const obj = Object.create(null);
       for (let i = 0; i < keys.length; i++) {
         const key = keys[i];
         obj[key] = this._sortObject(value[key]);
@@ -1871,7 +1887,8 @@ Odin.ModelGen = {
     try {
       parsed = JSON.parse(jsonString);
     } catch (e) {
-      const safeMsg = Odin.Utils.escapeHtml(e.message);
+      // The message quotes the input; a line break would escape the // comment
+      const safeMsg = Odin.Utils.escapeHtml(e.message.replace(/[\r\n\u0085\u2028\u2029]+/g, ' '));
       const errMsg = `// Error parsing JSON: ${safeMsg}`;
       return { csharp: errMsg, go: errMsg, python: errMsg, php: errMsg, error: safeMsg };
     }
@@ -1898,6 +1915,19 @@ Odin.ModelGen = {
       php: this._genPhp(classes, options),
       error: null
     };
+  },
+
+  /* ---- String literals for keys, which come from untrusted JSON ---- */
+  _csString(text) {
+    // C# also ends a line at U+0085, U+2028 and U+2029
+    return JSON.stringify(text).replace(/[\u0085\u2028\u2029]/g,
+      (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+  },
+
+  _goTag(name) {
+    const tag = 'json:' + JSON.stringify(name);
+    // A raw literal cannot contain a backtick, so quote the whole tag instead
+    return tag.includes('`') ? JSON.stringify(tag) : '`' + tag + '`';
   },
 
   /* ---- C# Generator ---- */
@@ -1968,7 +1998,7 @@ Odin.ModelGen = {
         }
 
         if (useJPN) {
-          lines.push(`    [JsonPropertyName("${originalKey}")]`);
+          lines.push(`    [JsonPropertyName(${this._csString(originalKey)})]`);
         }
         lines.push(`    public ${csType} ${propName} { get; set; }`);
         lines.push('');
@@ -2038,8 +2068,8 @@ Odin.ModelGen = {
           goType = `*${goType}`;
         }
 
-        const jsonTag = useOmitEmpty ? `${originalKey},omitempty` : originalKey;
-        fields[i] = { fieldName, goType, jsonTag };
+        const tag = this._goTag(useOmitEmpty ? `${originalKey},omitempty` : originalKey);
+        fields[i] = { fieldName, goType, tag };
 
         if (fieldName.length > maxNameLen) maxNameLen = fieldName.length;
         if (goType.length > maxTypeLen) maxTypeLen = goType.length;
@@ -2049,7 +2079,7 @@ Odin.ModelGen = {
         const f = fields[i];
         const name = f.fieldName.padEnd(maxNameLen);
         const type = f.goType.padEnd(maxTypeLen);
-        lines.push(`\t${name} ${type} \`json:"${f.jsonTag}"\``);
+        lines.push(`\t${name} ${type} ${f.tag}`);
       }
 
       lines.push('}');
@@ -2192,7 +2222,7 @@ Odin.ModelGen = {
   /* ---- Syntax highlight output ---- */
   highlight(code, language) {
     if (!code) return '';
-    if (typeof Prism === 'undefined') return Odin.Utils.escapeHtml(code);
+    if (typeof Prism === 'undefined' || code.length > Odin.Utils.MAX_HIGHLIGHT_CHARS) return Odin.Utils.escapeHtml(code);
 
     const langMap = {
       csharp: Prism.languages.csharp,
@@ -2211,16 +2241,6 @@ Odin.ModelGen = {
       }
 
       highlighted = Odin.Utils.sanitizePrismHtml(highlighted);
-
-      // Guard for PHP edge-cases where Prism may return raw, unsafe markup
-      // (e.g. "<?php" can be swallowed by innerHTML parsing and appear blank).
-      if (language === 'php') {
-        const looksUnhighlighted = highlighted === code || !highlighted.includes('token');
-        const hasUnsafePhpTag = highlighted.includes('&lt;?php') || highlighted.includes('&lt;?');
-        if (looksUnhighlighted || hasUnsafePhpTag) {
-          return Odin.Utils.escapeHtml(code);
-        }
-      }
 
       return highlighted;
     } catch {
@@ -2939,6 +2959,7 @@ Odin.YAML = {
   // Upper bound on values in the JSON output, so that a few lines of nested
   // aliases ("billion laughs") cannot freeze the tab.
   MAX_NODES: 200000,
+  MAX_OUTPUT_CHARS: 10000000,
 
   toJSON(yamlStr) {
     try {
@@ -2962,12 +2983,20 @@ Odin.YAML = {
 
   _assertSize(value) {
     let count = 0;
-    const stack = [value];
+    let chars = 0;
+    const stack = [[value, 0]];
     while (stack.length) {
-      const node = stack.pop();
-      if (++count > this.MAX_NODES) throw new Error('document is too large once aliases are expanded');
+      const [node, depth] = stack.pop();
+      // Approximate the indented JSON: indentation, plus text for every repeat of an alias
+      chars += 2 * depth + (typeof node === 'string' ? JSON.stringify(node).length : 8);
       if (node !== null && typeof node === 'object') {
-        for (const key in node) stack.push(node[key]);
+        for (const key in node) {
+          chars += key.length;
+          stack.push([node[key], depth + 1]);
+        }
+      }
+      if (++count > this.MAX_NODES || chars > this.MAX_OUTPUT_CHARS) {
+        throw new Error('document is too large once aliases are expanded');
       }
     }
   },
@@ -3744,6 +3773,7 @@ function odinApp() {
     hashMode: 'sha256',
     hashInput: '',
     hashSecret: '',
+    hashShowSecret: false,
     hashOutput: '',
     hashFormat: 'hex',
 
@@ -3757,6 +3787,7 @@ function odinApp() {
     kpError: '',
 
     // ---- Signature Builder ----
+    sigRemember: !!sigRecipe, // stored only when the user asks for it
     sigTemplate: sigRecipe ? sigRecipe.template : sigDefault.template,
     sigParams: (sigRecipe ? sigRecipe.names : sigDefault.params.map(([name]) => name))
       .map((name, id) => ({ id, name, value: '' })),
@@ -3807,7 +3838,7 @@ function odinApp() {
       }
 
       // Keep the preview, the stored recipe and the signature in step with the inputs
-      for (const field of ['sigTemplate', 'sigParams', 'sigAlgorithm', 'sigEncoding', 'sigKey', 'sigSecret']) {
+      for (const field of ['sigTemplate', 'sigParams', 'sigAlgorithm', 'sigEncoding', 'sigKey', 'sigSecret', 'sigRemember']) {
         this.$watch(field, () => this.sigChanged());
       }
       this.sigRefreshPreview();
@@ -4909,6 +4940,17 @@ function odinApp() {
       this.decodeJWT();
     },
 
+    // The decoder has no key, so it can never say a token is genuine
+    jwtUnsigned() {
+      return !this.jwtSignature || String(this.jwtHeader?.alg).toLowerCase() === 'none';
+    },
+
+    clearSavedInputs() {
+      if (!confirm('Clear everything typed into the tools? A running timer will stop. Your session log and settings stay.')) return;
+      Odin.Storage.clear(['active_tool']);
+      location.reload();
+    },
+
     jwtHighlight(obj) {
       if (!obj) return '';
       try {
@@ -5351,12 +5393,16 @@ function odinApp() {
       this.sigSignSeq++;
       this.sigSignature = '';
       this.sigError = '';
-      Odin.Storage.set('sig_recipe', {
-        template: this.sigTemplate,
-        names: this.sigParams.map((p) => p.name),
-        algorithm: this.sigAlgorithm,
-        encoding: this.sigEncoding
-      });
+      if (this.sigRemember) {
+        Odin.Storage.set('sig_recipe', {
+          template: this.sigTemplate,
+          names: this.sigParams.map((p) => p.name),
+          algorithm: this.sigAlgorithm,
+          encoding: this.sigEncoding
+        });
+      } else {
+        Odin.Storage.remove('sig_recipe');
+      }
       this.sigRefreshPreview();
     },
 

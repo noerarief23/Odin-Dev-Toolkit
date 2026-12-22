@@ -16,7 +16,9 @@ const TYPES = {
   '.json': 'application/json', '.png': 'image/png'
 };
 
+let serverDown = false; // lets a test simulate being offline
 const server = http.createServer((req, res) => {
+  if (serverDown) return req.socket.destroy();
   let file = decodeURIComponent(req.url.split('?')[0]);
   if (file.endsWith('/')) file += 'index.html';
   const full = path.join(ROOT, path.normalize(file));
@@ -551,6 +553,7 @@ test('signature', 'a signature is cleared when anything changes', async (page) =
 });
 test('signature', 'the recipe survives a reload; values, keys and secrets are not stored', async (page) => {
   await open(page, 'signature');
+  await toggle(page, 'sig-remember');
   await page.click('[data-preset="snap-hmac"]');
   await paramValue(page, 'AccessToken').fill('do-not-store-token');
   await page.fill('#sig-secret', 'do-not-store-secret');
@@ -563,6 +566,135 @@ test('signature', 'the recipe survives a reload; values, keys and secrets are no
   assert.strictEqual(await page.locator('#sig-template').inputValue(), '{AccessToken}#{X-TIMESTAMP}');
   assert.strictEqual(await paramValue(page, 'AccessToken').inputValue(), '');
   assert.strictEqual(await state(page, 'd.sigAlgorithm'), 'rsa-sha256');
+});
+
+/* ---- Security ---- */
+const storageDump = (page) => page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
+
+test('security', 'the JWT decoder never calls a token valid without verifying it', async (page) => {
+  await open(page, 'jwt');
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const panel = page.locator(`[x-show="activeTool === 'jwt'"]`);
+  await fill(page, '#jwt-input', `${b64({ alg: 'none' })}.${b64({ role: 'admin', exp: 9999999999 })}.`);
+  assert(await panel.getByText('Unsigned token').isVisible());
+  assert.strictEqual(await panel.getByText(/Token Valid/).count(), 0);
+  await fill(page, '#jwt-input', `${b64({ alg: 'HS256' })}.${b64({ role: 'admin' })}.c2ln`);
+  assert(await panel.getByText('Signature not verified').isVisible());
+});
+test('security', 'YAML aliases cannot blow up the output size', async (page) => {
+  const src = 'a: &a "' + 'x'.repeat(100000) + '"\nb: [' + Array(3000).fill('*a').join(',') + ']';
+  const r = await yaml(page, 'yaml2json', src);
+  assert(/too large/.test(r.err), r.err || `produced ${r.out.length} characters`);
+});
+test('security', 'secret fields are masked and spellcheck is off outside prose', async (page) => {
+  await open(page, 'hash');
+  await click(page, "hashMode = 'hmac'; hashCompute()");
+  assert.strictEqual(await page.locator('#hash-secret').getAttribute('type'), 'password');
+  await click(page, 'hashShowSecret = !hashShowSecret');
+  await wait(page, 100);
+  assert.strictEqual(await page.locator('#hash-secret').getAttribute('type'), 'text');
+  const checked = await page.evaluate(() => [...document.querySelectorAll('textarea, input:not([type]), input[type="text"]')]
+    .filter((el) => el.spellcheck).map((el) => el.id).sort());
+  assert.deepStrictEqual(checked, ['pomo-actual-input', 'pomo-plan-input']);
+});
+test('security', 'the signature template is stored only on request', async (page) => {
+  await open(page, 'signature');
+  await fill(page, '#sig-template', '{X-CLIENT-KEY}:my-literal-secret');
+  assert(!(await storageDump(page)).includes('my-literal-secret'));
+  await toggle(page, 'sig-remember'); await wait(page, 200);
+  assert((await storageDump(page)).includes('my-literal-secret'));
+  await toggle(page, 'sig-remember'); await wait(page, 200);
+  assert(!(await storageDump(page)).includes('my-literal-secret'));
+});
+test('security', 'clear saved inputs wipes them and keeps the timer log and theme', async (page) => {
+  await page.evaluate(() => {
+    localStorage.setItem('odin_pomo_log', '{"keep":[]}');
+    localStorage.setItem('odin_theme_preference', 'false');
+  });
+  await open(page, 'json'); await fill(page, '#json-input', '{"password":"wipe-me-json"}');
+  await open(page, 'diff'); await page.fill('#diff-left-input', '"wipe-me-diff"'); await fill(page, '#diff-right-input', '1');
+  assert((await storageDump(page)).includes('wipe-me'));
+  page.once('dialog', (d) => d.accept());
+  await Promise.all([page.waitForEvent('load'), click(page, 'clearSavedInputs()')]);
+  await wait(page);
+  const stored = await storageDump(page);
+  assert(!stored.includes('wipe-me'), stored);
+  assert(stored.includes('odin_pomo_log') && stored.includes('odin_theme_preference'), stored);
+  assert.strictEqual(await state(page, 'd.jsonInput + d.diffLeftInput'), '');
+});
+test('security', 'CSP blocks inline scripts and handlers, and the app still works', async (page) => {
+  const violations = [];
+  page.on('console', (m) => m.text().includes('Content Security Policy') && violations.push(m.text()));
+  await page.reload(); await wait(page);
+  assert.deepStrictEqual(violations, []);
+  assert.strictEqual(await page.evaluate(() => tailwind.config.darkMode), 'class');
+  const ran = await page.evaluate(async () => {
+    document.body.insertAdjacentHTML('beforeend', '<img src="data:," onerror="window.injected = true">');
+    const s = document.createElement('script'); s.textContent = 'window.injected = true'; document.body.append(s);
+    await new Promise((r) => setTimeout(r, 300));
+    return !!window.injected;
+  });
+  assert.strictEqual(ran, false);
+});
+test('security', 'a tampered service-worker cache is not served while online', async (page) => {
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  await wait(page);
+  await page.evaluate(async () => {
+    for (const name of await caches.keys()) {
+      const cache = await caches.open(name);
+      await cache.put('./js/odin.js', new Response('window.poisoned = true', { headers: { 'Content-Type': 'text/javascript' } }));
+    }
+  });
+  await page.reload(); await wait(page);
+  assert.strictEqual(await page.evaluate(() => !!window.poisoned), false);
+});
+test('security', 'the app still loads from the cache when offline', async (page) => {
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  await wait(page);
+  serverDown = true;
+  try {
+    await page.reload(); await wait(page);
+    assert.strictEqual(await state(page, 'typeof d.switchTool'), 'function');
+    assert.strictEqual(await page.evaluate(() => tailwind.config.darkMode), 'class');
+  } finally { serverDown = false; }
+});
+test('security', 'syntax highlighting still works', async (page) => {
+  const html = await page.evaluate(() => [
+    Odin.JsonTree && Odin.Utils.sanitizePrismHtml(Prism.highlight('{"a":1}', Prism.languages.json, 'json')),
+    Odin.XmlFormatter.highlight('<a b="1">x</a>'),
+    ...['csharp', 'go', 'python'].map((l) => Odin.ModelGen.highlight(l === 'go' ? 'type A struct {}' : 'class A {}', l)),
+    Odin.ModelGen.highlight('<?php\nfinal class A {}', 'php'),
+    Odin.XmlFormatter.highlight('<a>x &amp; y</a>')
+  ]);
+  for (const h of html) assert(h.includes('class="token') && !h.includes('&lt;span'), h);
+});
+
+test('security', 'highlighted markup holds only plain spans, whatever the input', async (page) => {
+  const bad = await page.evaluate(() => {
+    const payloads = [
+      '<img src=x onerror=alert(1)>',
+      '</span><span class="token a" x-init="alert(1)">',
+      '<?php ?><svg onload=alert(1)>',
+      '<a title="&quot;><img src=x>">&amp;</a>'
+    ];
+    const found = [];
+    for (const p of payloads) {
+      const outputs = [
+        Odin.JsonFormatter.highlight(JSON.stringify({ [p]: p })), Odin.JsonFormatter.highlight(p),
+        Odin.XmlFormatter.highlight(p), Odin.XmlFormatter.highlight('<a b="' + p + '"><!--' + p + '--></a>'),
+        ...['csharp', 'go', 'python', 'php'].map((l) => Odin.ModelGen.highlight(p, l))
+      ];
+      for (const html of outputs) {
+        const t = document.createElement('template');
+        t.innerHTML = html;
+        for (const el of t.content.querySelectorAll('*')) {
+          if (el.tagName !== 'SPAN' || [...el.attributes].some((a) => a.name !== 'class')) found.push(el.outerHTML);
+        }
+      }
+    }
+    return found;
+  });
+  assert.deepStrictEqual(bad, []);
 });
 
 /* ---- App shell ---- */
