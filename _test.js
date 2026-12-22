@@ -93,6 +93,37 @@ vm.runInThisContext(odinCode, { filename: 'odin.js' });
 //  Tests
 // ================================================================
 
+describe('Security: generated code and diff', () => {
+  const gen = (object, options) => Odin.ModelGen.generateAll(JSON.stringify(object), options);
+  const evil = 'a")] public static int X = Run(); //';
+
+  it('C# keeps a hostile key inside the string literal', () => {
+    const lines = gen({ [evil]: 1, 'b\u2028c': 2 }, { csUseJsonPropertyName: true }).csharp.split('\n');
+    assert(lines.includes(`    [JsonPropertyName(${JSON.stringify(evil)})]`), lines.join('\n'));
+    assert(lines.includes('    [JsonPropertyName("b\\u2028c")]'), 'U+2028 ends a line in C#');
+  });
+
+  it('Go keeps a hostile key inside the struct tag', () => {
+    const go = gen({ 'b`\n}\nfunc init() {}\ntype X struct {\n Y int `': 1, 'q"uote': 2, plain_key: 3 }).go;
+    assert(!go.split('\n').some((l) => l.startsWith('func ')), go);
+    assert(go.includes('`json:"q\\"uote"`'), go);
+    assert(go.includes('`json:"plain_key"`'), go);
+    const fields = go.split('\n').filter((l) => l.startsWith('\t'));
+    assertEqual(fields.length, 3, go);
+  });
+
+  it('a JSON parse error stays on one comment line', () => {
+    const r = Odin.ModelGen.generateAll('[1,\nx\nRun()]');
+    assertEqual(r.csharp.split(/[\r\n\u2028\u2029]/).length, 1, r.csharp);
+  });
+
+  it('diff reports differences under a __proto__ key', () => {
+    const r = Odin.DiffChecker.compare('{"a":1,"__proto__":{"admin":true}}', '{"a":1}', 'json');
+    assertEqual(r.equal, false);
+    assert(r.leftNormalized.includes('__proto__'), r.leftNormalized);
+  });
+});
+
 describe('Odin.Utils', () => {
   it('escapeHtml escapes &, <, >, ", \'', () => {
     assertEqual(Odin.Utils.escapeHtml('<b>"Tom & Jerry\'s"</b>'), '&lt;b&gt;&quot;Tom &amp; Jerry&#39;s&quot;&lt;/b&gt;');

@@ -65,7 +65,7 @@ Then open `http://localhost:8000` (or simply open `index.html` directly).
 ## Features
 
 - **Pomodoro Session Log** — Plan tasks before each focus session, record actuals after completion, download daily log as Markdown
-- **Sticky Input** — All inputs persist in `sessionStorage` across refreshes
+- **Sticky Input** — JSON, XML, Diff, Model Generator, Regex and QR inputs persist in `sessionStorage` across refreshes; the eraser button in the sidebar clears them
 - **Keyboard Shortcuts** — `Ctrl+1` through `Ctrl+8` to switch tools (first 8 tools)
 - **PWA Installable** — Add to home screen, works offline via Service Worker
 - **100% Client-Side** — No data ever leaves your browser, all processing is local
@@ -79,7 +79,7 @@ Then open `http://localhost:8000` (or simply open `index.html` directly).
 ```
 ├── index.html              # Main app shell with all 20 tool panels
 ├── manifest.json           # PWA manifest
-├── sw.js                   # Service worker (cache-first)
+├── sw.js                   # Service worker (network-first, offline fallback)
 ├── _test.js                # Unit tests (node _test.js)
 ├── _e2e.js                 # Browser tests for all tools (node _e2e.js, needs Playwright)
 ├── css/

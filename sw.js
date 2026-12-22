@@ -1,9 +1,9 @@
 /* ================================================================
    Odin Dev Toolkit — Service Worker
-   Cache-first strategy for offline PWA support
+   Network-first, with the cache as offline fallback
    ================================================================ */
 
-const CACHE_NAME = 'odin-toolkit-v16';
+const CACHE_NAME = 'odin-toolkit-v17';
 
 const ASSETS = [
   './',
@@ -12,6 +12,8 @@ const ASSETS = [
   './css/valhalla.css',
   './css/ios-glass.css',
   './js/odin.js',
+  './js/tailwind-config.js',
+  './js/register-sw.js',
   './vendor/alpine.min.js',
   './vendor/tailwindcss.js',
   './vendor/prism.js',
@@ -55,31 +57,31 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Fetch — cache-first, falling back to network
+// Fetch — network first, so that a stale or tampered cache is replaced whenever
+// we are online. Other pages on this origin can write to Cache Storage.
+const NETWORK_WAIT_MS = 5000;
+
 self.addEventListener('fetch', (event) => {
   // Only handle GET requests
   if (event.request.method !== 'GET') return;
 
-  // Cache-first for local assets
-  event.respondWith(
-    caches.match(event.request)
-      .then((cached) => {
-        if (cached) return cached;
-        return fetch(event.request)
-          .then((response) => {
-            // Cache successful responses
-            if (response.status === 200) {
-              const clone = response.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-            }
-            return response;
-          });
-      })
-      .catch(() => {
-        // Offline fallback for pages
-        if (event.request.mode === 'navigate') {
-          return caches.match('./index.html');
-        }
-      })
-  );
+  const request = event.request;
+  const cache = caches.open(CACHE_NAME);
+  const network = fetch(request, { cache: 'no-cache' });
+  // Clone before anyone reads the body
+  const copy = network.then((response) => (response.status === 200 ? response.clone() : null));
+
+  // Keep the worker alive until the cache is written, even if we answered from it
+  event.waitUntil(copy.then(async (fresh) => fresh && (await cache).put(request, fresh)).catch(() => {}));
+  const answered = copy.then(() => network);
+
+  event.respondWith(cache.then(async (c) => {
+    const cached = await c.match(request) ||
+      (request.mode === 'navigate' ? await c.match('./index.html') : undefined);
+    if (!cached) return answered;
+
+    const slow = new Promise((resolve) => setTimeout(() => resolve(cached), NETWORK_WAIT_MS));
+    const fresh = answered.then((response) => (response.ok ? response : cached), () => cached);
+    return Promise.race([fresh, slow]);
+  }));
 });

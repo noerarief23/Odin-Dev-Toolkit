@@ -8,7 +8,7 @@
   <meta name="keywords" content="developer tools, productive timer, focus timer, regex tester, qr code generator, json formatter, xml formatter, diff checker, password generator, model generator, odin">
   <meta name="author" content="Odin Dev Toolkit">
   <meta name="theme-color" content="#080812">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none';">
 
   <!-- Open Graph -->
   <meta property="og:title" content="Odin Dev Toolkit">
@@ -25,43 +25,7 @@
 
   <!-- Tailwind CSS (Play CDN — local) -->
   <script src="vendor/tailwindcss.js"></script>
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          colors: {
-            valhalla: {
-              950: '#020617',
-              900: '#0f172a',
-              700: '#334155',
-              600: '#475569',
-            },
-            gold: {
-              400: '#facc15',
-              500: '#eab308',
-              600: '#ca8a04',
-            },
-            crimson: {
-              500: '#ef4444',
-              600: '#dc2626',
-              700: '#b91c1c',
-            }
-          },
-          borderRadius: {
-            md: '0.625rem',
-            lg: '0.875rem',
-            xl: '1.25rem',
-            '2xl': '1.75rem',
-          },
-          fontFamily: {
-            sans: ['-apple-system', 'BlinkMacSystemFont', 'SF Pro Text', 'Inter', 'system-ui', 'sans-serif'],
-            mono: ['JetBrains Mono', 'Fira Code', 'monospace'],
-          }
-        }
-      }
-    }
-  </script>
+  <script src="js/tailwind-config.js"></script>
 
   <!-- Prism CSS -->
   <link rel="stylesheet" href="vendor/prism.css">
@@ -73,7 +37,7 @@
   <link rel="stylesheet" href="css/ios-glass.css">
 </head>
 
-<body class="h-full font-sans bg-grid" :class="darkMode ? 'dark' : ''" x-data="odinApp()" x-init="init()">
+<body class="h-full font-sans bg-grid" :class="darkMode ? 'dark' : ''" x-data="odinApp()" x-init="init()" spellcheck="false">
 
   <!-- ============================================================
        MOBILE SIDEBAR OVERLAY
@@ -366,6 +330,15 @@
     <div class="px-5 py-4 border-t border-slate-800/50 dark:border-slate-700/50">
       <div class="flex items-center justify-between gap-2">
         <p class="text-[10px] text-slate-600 dark:text-slate-500">Client-Side &bull; Offline</p>
+        <button
+          type="button"
+          @click="clearSavedInputs()"
+          class="ml-auto p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors"
+          aria-label="Clear saved inputs"
+          title="Clear saved inputs"
+        >
+          <i data-lucide="eraser" class="w-4 h-4 text-gold-500"></i>
+        </button>
         <button 
           @click="toggleTheme()" 
           class="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors" 
@@ -569,7 +542,7 @@
                   Session Plan
                 </label>
                 <input
-                  id="pomo-plan-input"
+                  id="pomo-plan-input" spellcheck="true"
                   type="text"
                   x-model="pomoTodoText"
                   class="pomo-session-input w-full"
@@ -1997,15 +1970,18 @@ Example:
         </template>
 
         <!-- Expiry Badge -->
-        <template x-if="jwtPayload && jwtExpired !== null">
-          <div class="mb-4">
-            <span
-              :class="jwtExpired ? 'bg-red-500/20 text-red-400 border-red-500/30' : 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'"
-              class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border"
-            >
-              <i :data-lucide="jwtExpired ? 'clock-alert' : 'check-circle'" class="w-3.5 h-3.5"></i>
-              <span x-text="jwtExpired ? 'Token Expired' : 'Token Valid (not expired)'"></span>
+        <template x-if="jwtHeader">
+          <div class="mb-4 flex flex-wrap items-center gap-2">
+            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border bg-yellow-500/10 text-gold-500 border-yellow-500/30" title="This tool does not check signatures. Do not trust the claims of a token you did not verify.">
+              <i data-lucide="shield-alert" class="w-3.5 h-3.5"></i>
+              <span x-text="jwtUnsigned() ? 'Unsigned token' : 'Signature not verified'"></span>
             </span>
+            <span
+              x-show="jwtExpired !== null"
+              :class="jwtExpired ? 'bg-red-500/20 text-red-400 border-red-500/30' : 'text-slate-500 border-slate-500/30'"
+              class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold border"
+              x-text="jwtExpired ? 'Expired' : 'Not expired'"
+            ></span>
           </div>
         </template>
 
@@ -3078,14 +3054,18 @@ Example:
           <!-- HMAC Secret Key -->
           <div x-show="hashMode === 'hmac'" class="glass rounded-xl p-5">
             <label for="hash-secret" class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">Secret Key</label>
-            <input
-              id="hash-secret"
-              type="text"
-              x-model="hashSecret"
-              @input.debounce.300ms="hashCompute()"
-              class="input-valhalla w-full font-mono text-sm"
-              placeholder="Enter secret key for HMAC..."
-            />
+            <div class="flex gap-2">
+              <input
+                id="hash-secret"
+                :type="hashShowSecret ? 'text' : 'password'"
+                x-model="hashSecret"
+                @input.debounce.300ms="hashCompute()"
+                class="input-valhalla w-full font-mono text-sm"
+                placeholder="Enter secret key for HMAC..."
+                autocomplete="off"
+              />
+              <button type="button" @click="hashShowSecret = !hashShowSecret" :aria-pressed="hashShowSecret" class="btn-outline text-xs py-1.5 px-3" x-text="hashShowSecret ? 'Hide' : 'Show'"></button>
+            </div>
           </div>
 
           <!-- Output -->
@@ -3491,7 +3471,12 @@ Example:
             <pre id="sig-output" class="ios-well m-0 p-3 font-mono text-xs whitespace-pre-wrap break-all max-h-48 overflow-auto" x-text="sigSignature"></pre>
           </div>
 
-          <p class="text-xs text-slate-500">For development and testing. Do not paste production keys or secrets into a web page. The template and parameter names are remembered in this tab; values, keys and secrets are not.</p>
+          <label class="flex items-start gap-2 text-sm text-slate-600 dark:text-slate-400">
+            <input id="sig-remember" type="checkbox" x-model="sigRemember" class="mt-1">
+            <span>Remember the template and parameter names in this tab. Put secrets in a parameter, never in the template.</span>
+          </label>
+
+          <p class="text-xs text-slate-500">For development and testing. Do not paste production keys or secrets into a web page. Parameter values, keys and secrets are never stored.</p>
         </div>
       </section>
 
@@ -3536,7 +3521,7 @@ Example:
 
       <label for="pomo-actual-input" class="text-[11px] text-slate-600 dark:text-slate-500 uppercase tracking-wider mb-1.5 block">Actual Result</label>
       <input
-        id="pomo-actual-input"
+        id="pomo-actual-input" spellcheck="true"
         type="text"
         x-model="pomoActualText"
         class="pomo-session-input w-full mb-4"
@@ -3647,14 +3632,6 @@ Example:
   <script defer src="vendor/alpine.min.js"></script>
 
   <!-- Service Worker Registration -->
-  <script>
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('sw.js')
-          .then(reg => console.log('⚡ Odin SW registered:', reg.scope))
-          .catch(err => console.warn('SW registration failed:', err));
-      });
-    }
-  </script>
+  <script src="js/register-sw.js"></script>
 </body>
 </html>
