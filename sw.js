@@ -3,7 +3,7 @@
    Cache-first strategy for offline PWA support
    ================================================================ */
 
-const CACHE_NAME = 'odin-toolkit-v13';
+const CACHE_NAME = 'odin-toolkit-v14';
 
 const ASSETS = [
   './',
@@ -21,7 +21,12 @@ const ASSETS = [
   './vendor/prism-go.min.js',
   './vendor/prism-python.min.js',
   './vendor/prism-php.min.js',
+  './vendor/js-yaml.min.js',
   './vendor/qrcode.min.js',
+  './vendor/fonts/inter-latin-ext.woff2',
+  './vendor/fonts/inter-latin.woff2',
+  './vendor/fonts/jetbrains-mono-latin-ext.woff2',
+  './vendor/fonts/jetbrains-mono-latin.woff2',
   './vendor/lucide.min.js',
   './icons/icon-odin.png'
 ];
@@ -54,25 +59,6 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   // Only handle GET requests
   if (event.request.method !== 'GET') return;
-
-  // Skip Google Fonts — let those be network-first
-  if (event.request.url.includes('fonts.googleapis.com') ||
-      event.request.url.includes('fonts.gstatic.com')) {
-    event.respondWith(
-      caches.match(event.request)
-        .then((cached) => {
-          const fetched = fetch(event.request)
-            .then((response) => {
-              const clone = response.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-              return response;
-            })
-            .catch(() => cached);
-          return cached || fetched;
-        })
-    );
-    return;
-  }
 
   // Cache-first for local assets
   event.respondWith(

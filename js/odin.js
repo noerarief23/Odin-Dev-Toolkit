@@ -1326,8 +1326,15 @@ Odin.XmlFormatter = {
     const serializer = new XMLSerializer();
     let xml = serializer.serializeToString(xmlDoc);
 
+    // CDATA sections and comments are literal text: swap them out so the
+    // whitespace and line-splitting rules below cannot change their content.
+    // (NUL cannot occur in XML, so the placeholder cannot collide.)
+    const literals = [];
+    xml = xml.replace(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->/g, (m) => `<!\u0000${literals.push(m) - 1}>`);
+    const restore = (s) => s.replace(/<!\u0000(\d+)>/g, (_, i) => literals[i]);
+
     xml = xml.replace(/>\s+</g, '><').trim();
-    if (minify) return xml;
+    if (minify) return restore(xml);
 
     const formatted = [];
     const nodes = xml.replace(/(>)(<)(\/?)/g, '$1\n$2$3').split('\n');
@@ -1343,12 +1350,12 @@ Odin.XmlFormatter = {
 
       formatted.push(`${'  '.repeat(pad)}${node}`);
 
-      if (/^<[^!?/][^>]*[^/]>$/.test(node)) {
+      if (/^<(?![!?/])[^>]*(?<!\/)>$/.test(node)) {
         pad += 1;
       }
     }
 
-    return formatted.join('\n');
+    return restore(formatted.join('\n'));
   },
 
   _parseError(message) {
@@ -2847,11 +2854,17 @@ Odin.URLCodec = {
    Odin.YAML — YAML ↔ JSON Converter + JSONPath
    ================================================================ */
 Odin.YAML = {
+  // Upper bound on values in the JSON output, so that a few lines of nested
+  // aliases ("billion laughs") cannot freeze the tab.
+  MAX_NODES: 200000,
+
   toJSON(yamlStr) {
     try {
-      const lines = yamlStr.trim().split('\n');
-      const result = this._parseYAML(lines, 0).value;
-      return JSON.stringify(result, null, 2);
+      // YAML 1.2 core types (dates stay strings) plus "<<" merge keys
+      const schema = jsyaml.CORE_SCHEMA.extend({ implicit: [jsyaml.types.merge] });
+      const value = jsyaml.load(yamlStr, { schema });
+      this._assertSize(value);
+      return JSON.stringify(value === undefined ? null : value, null, 2);
     } catch (e) {
       throw new Error('Invalid YAML: ' + e.message);
     }
@@ -2859,167 +2872,22 @@ Odin.YAML = {
 
   toYAML(jsonStr) {
     try {
-      const obj = JSON.parse(jsonStr);
-      return this._stringifyYAML(obj, 0);
+      return jsyaml.dump(JSON.parse(jsonStr), { lineWidth: -1, noRefs: true });
     } catch (e) {
       throw new Error('Invalid JSON: ' + e.message);
     }
   },
 
-  _parseYAML(lines, startIdx) {
-    const result = {};
-    let i = startIdx;
-    const baseIndent = this._getIndent(lines[i] || '');
-
-    while (i < lines.length) {
-      const line = lines[i];
-      if (!line.trim() || line.trim().startsWith('#')) { i++; continue; }
-      
-      const indent = this._getIndent(line);
-      if (indent < baseIndent) break;
-      if (indent > baseIndent) { i++; continue; }
-
-      const trimmed = line.trim();
-      
-      if (trimmed.startsWith('- ')) {
-        const arr = [];
-        while (i < lines.length) {
-          const itemLine = lines[i];
-          const itemIndent = this._getIndent(itemLine);
-          if (itemIndent < baseIndent) break;
-          
-          if (itemLine.trim().startsWith('- ')) {
-            const afterDash = itemLine.trim().substring(2).trim();
-            
-            // Check if it's "- key: value" format (object in array)
-            if (afterDash.includes(':')) {
-              const obj = {};
-              const colonIdx = afterDash.indexOf(':');
-              const key = afterDash.substring(0, colonIdx).trim();
-              const val = afterDash.substring(colonIdx + 1).trim();
-              obj[key] = this._parseValue(val);
-              
-              // Check for more properties on next lines
-              i++;
-              while (i < lines.length) {
-                const nextLine = lines[i];
-                const nextIndent = this._getIndent(nextLine);
-                if (nextIndent <= itemIndent) break;
-                if (nextLine.trim().startsWith('- ')) break;
-                
-                const nextTrimmed = nextLine.trim();
-                const nextColonIdx = nextTrimmed.indexOf(':');
-                if (nextColonIdx > -1) {
-                  const nextKey = nextTrimmed.substring(0, nextColonIdx).trim();
-                  const nextVal = nextTrimmed.substring(nextColonIdx + 1).trim();
-                  obj[nextKey] = this._parseValue(nextVal);
-                }
-                i++;
-              }
-              arr.push(obj);
-            } else if (!afterDash) {
-              // Empty dash, check next line for nested object
-              if (i + 1 < lines.length) {
-                const nextIndent = this._getIndent(lines[i + 1]);
-                if (nextIndent > itemIndent) {
-                  const parsed = this._parseYAML(lines, i + 1);
-                  arr.push(parsed.value);
-                  i = parsed.nextIdx;
-                  continue;
-                }
-              }
-              i++;
-            } else {
-              // Simple value
-              arr.push(this._parseValue(afterDash));
-              i++;
-            }
-          } else {
-            break;
-          }
-        }
-        return { value: arr, nextIdx: i };
-      }
-
-      const colonIdx = trimmed.indexOf(':');
-      if (colonIdx === -1) { i++; continue; }
-
-      const key = trimmed.substring(0, colonIdx).trim();
-      const value = trimmed.substring(colonIdx + 1).trim();
-
-      if (value) {
-        result[key] = this._parseValue(value);
-        i++;
-      } else {
-        const nextIndent = i + 1 < lines.length ? this._getIndent(lines[i + 1]) : 0;
-        if (nextIndent > indent) {
-          const parsed = this._parseYAML(lines, i + 1);
-          result[key] = parsed.value;
-          i = parsed.nextIdx;
-        } else {
-          result[key] = null;
-          i++;
-        }
+  _assertSize(value) {
+    let count = 0;
+    const stack = [value];
+    while (stack.length) {
+      const node = stack.pop();
+      if (++count > this.MAX_NODES) throw new Error('document is too large once aliases are expanded');
+      if (node !== null && typeof node === 'object') {
+        for (const key in node) stack.push(node[key]);
       }
     }
-
-    return { value: result, nextIdx: i };
-  },
-
-  _parseValue(str) {
-    if (str === 'true') return true;
-    if (str === 'false') return false;
-    if (str === 'null') return null;
-    if (/^-?\d+$/.test(str)) return parseInt(str);
-    if (/^-?\d+\.\d+$/.test(str)) return parseFloat(str);
-    return str.replace(/^['"]|['"]$/g, '');
-  },
-
-  _getIndent(line) {
-    // ⚡ Bolt: Use a simple while loop to count spaces instead of .length - .trimStart().length
-    // to avoid intermediate string allocation for every line, significantly speeding up YAML parsing.
-    let i = 0;
-    while (i < line.length && line.charCodeAt(i) === 32) i++; // 32 is space
-    return i;
-  },
-
-  _stringifyYAML(obj, indent = 0) {
-    const spaces = '  '.repeat(indent);
-    let result = '';
-
-    // ⚡ Bolt: Use traditional for loops instead of forEach and Object.entries
-    // to avoid intermediate array allocations and closure overhead, improving YAML conversion performance.
-    if (Array.isArray(obj)) {
-      for (let i = 0; i < obj.length; i++) {
-        const item = obj[i];
-        if (typeof item === 'object' && item !== null) {
-          result += spaces + '-\n';
-          result += this._stringifyYAML(item, indent + 1);
-        } else {
-          result += spaces + '- ' + this._formatValue(item) + '\n';
-        }
-      }
-    } else if (typeof obj === 'object' && obj !== null) {
-      for (const key in obj) {
-        if (Object.prototype.hasOwnProperty.call(obj, key)) {
-          const value = obj[key];
-          if (typeof value === 'object' && value !== null) {
-            result += spaces + key + ':\n';
-            result += this._stringifyYAML(value, indent + 1);
-          } else {
-            result += spaces + key + ': ' + this._formatValue(value) + '\n';
-          }
-        }
-      }
-    }
-
-    return result;
-  },
-
-  _formatValue(val) {
-    if (val === null) return 'null';
-    if (typeof val === 'string') return val;
-    return String(val);
   },
 
   queryJSONPath(jsonStr, path) {
