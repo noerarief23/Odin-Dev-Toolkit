@@ -2547,7 +2547,7 @@ Odin.Pomodoro = {
 
 
 /* ================================================================
-   Odin.JWT — Local-only JWT Decoder
+   Odin.JWT — Local-only JWT decoder and signer
    ================================================================ */
 Odin.JWT = {
   _b64urlDecode(str) {
@@ -2599,6 +2599,88 @@ Odin.JWT = {
   formatTimestamp(val) {
     if (typeof val !== 'number') return null;
     try { return new Date(val * 1000).toISOString(); } catch (_) { return null; }
+  },
+
+  // ---- Signing ----
+  SIGNERS: {
+    HS256: { importParams: { name: 'HMAC', hash: 'SHA-256' }, signParams: 'HMAC' },
+    RS256: { importParams: { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, signParams: 'RSASSA-PKCS1-v1_5', keyKind: 'an RSA' },
+    // Web Crypto already returns ECDSA signatures in the r||s form JWS expects
+    ES256: { importParams: { name: 'ECDSA', namedCurve: 'P-256' }, signParams: { name: 'ECDSA', hash: 'SHA-256' }, keyKind: 'an EC P-256' }
+  },
+
+  /** Returns { token, warning }. `key` is the secret (HS256) or a PKCS#8 PEM private key. */
+  async sign({ alg, header, payload, key }) {
+    if (!Object.prototype.hasOwnProperty.call(this.SIGNERS, alg)) throw new Error('Unsupported algorithm: ' + alg);
+    const config = this.SIGNERS[alg];
+
+    const extra = header && header.trim() ? this._parseObject(header, 'Header') : {};
+    const headerText = JSON.stringify({ alg, typ: 'JWT', ...extra, alg });
+
+    // Sign the payload text as typed, only removing whitespace outside strings.
+    // Re-serialising would round large integers and reorder numeric keys.
+    this._parseObject(payload, 'Payload');
+    const payloadText = payload.replace(/("(?:\\.|[^"\\])*")|\s+/g, '$1');
+
+    const cryptoKey = await this._importKey(alg, key);
+    const signingInput = this._b64urlEncode(new TextEncoder().encode(headerText)) + '.' +
+      this._b64urlEncode(new TextEncoder().encode(payloadText));
+    const signature = await crypto.subtle.sign(config.signParams, cryptoKey, new TextEncoder().encode(signingInput));
+
+    let warning = '';
+    if (alg === 'HS256' && new TextEncoder().encode(key).length < 32) {
+      warning = 'This secret is shorter than 32 bytes. HS256 requires at least 32, and short secrets can be brute-forced.';
+    } else if (alg === 'RS256' && cryptoKey.algorithm.modulusLength < 2048) {
+      warning = 'This RSA key is smaller than 2048 bits, the minimum for RS256.';
+    }
+
+    return { token: signingInput + '.' + this._b64urlEncode(signature), warning };
+  },
+
+  _parseObject(text, label) {
+    let value;
+    try { value = JSON.parse(text); }
+    catch (e) { throw new Error(label + ' is not valid JSON: ' + e.message); }
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+      throw new Error(label + ' must be a JSON object');
+    }
+    return value;
+  },
+
+  _b64urlEncode(buffer) {
+    return Odin.Hash._formatHash(buffer, 'base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  },
+
+  async _importKey(alg, key) {
+    const { importParams, keyKind } = this.SIGNERS[alg];
+
+    if (alg === 'HS256') {
+      if (!key) throw new Error('Enter a secret');
+      return crypto.subtle.importKey('raw', new TextEncoder().encode(key), importParams, false, ['sign']);
+    }
+
+    // Keys copied from .env files or JSON often carry literal "\n" sequences
+    const pem = String(key || '').replace(/\\n/g, '\n').trim();
+    if (!pem) throw new Error('Paste a private key in PEM format');
+
+    const match = pem.match(/^-----BEGIN ([A-Z0-9 ]+)-----([\s\S]*?)-----END \1-----$/);
+    if (!match) throw new Error('Not a PEM key. It should start with -----BEGIN PRIVATE KEY-----');
+
+    const [, label, body] = match;
+    if (label.includes('PUBLIC KEY')) throw new Error('That is a public key. Signing needs the private key.');
+    if (label === 'ENCRYPTED PRIVATE KEY' || body.includes('ENCRYPTED')) {
+      throw new Error('This key is protected by a passphrase. Remove it first: openssl pkcs8 -topk8 -nocrypt -in key.pem -out private.pem');
+    }
+    if (label !== 'PRIVATE KEY') {
+      throw new Error('"' + label + '" is not supported. Convert it to PKCS#8: openssl pkcs8 -topk8 -nocrypt -in key.pem -out private.pem');
+    }
+
+    try {
+      const der = Uint8Array.from(atob(body.replace(/\s+/g, '')), (c) => c.charCodeAt(0));
+      return await crypto.subtle.importKey('pkcs8', der, importParams, false, ['sign']);
+    } catch (_) {
+      throw new Error(alg + ' needs ' + keyKind + ' private key; this one could not be loaded.');
+    }
   }
 };
 
@@ -3362,6 +3444,18 @@ function odinApp() {
     jwtSignature: '',
     jwtError: '',
     jwtExpired: null,
+    jwtMode: 'decode',
+    // Signing inputs, including secret and private key, are kept in memory only
+    jwtAlg: 'HS256',
+    jwtGenHeader: '',
+    jwtGenPayload: '{\n  "sub": "1234567890",\n  "name": "Odin"\n}',
+    jwtSecret: '',
+    jwtShowSecret: false,
+    jwtPrivateKey: '',
+    jwtToken: '',
+    jwtGenError: '',
+    jwtGenWarning: '',
+    jwtSignSeq: 0,
 
     // ---- Image Shrink ----
     imgFile: null,
@@ -3481,6 +3575,11 @@ function odinApp() {
           lucide.createIcons();
         }
       });
+
+      // A signed token must never outlive the inputs it was made from
+      for (const field of ['jwtAlg', 'jwtGenHeader', 'jwtGenPayload', 'jwtSecret', 'jwtPrivateKey']) {
+        this.$watch(field, () => this.jwtInvalidate());
+      }
 
       // Run initial computations
       this.runRegex();
@@ -4520,6 +4619,63 @@ function odinApp() {
       this.$nextTick(() => {
         if (typeof lucide !== 'undefined') lucide.createIcons();
       });
+    },
+
+    jwtInvalidate() {
+      this.jwtSignSeq++;
+      this.jwtToken = '';
+      this.jwtGenError = '';
+      this.jwtGenWarning = '';
+    },
+
+    async jwtSign() {
+      this.jwtInvalidate();
+      const seq = this.jwtSignSeq;
+      try {
+        const { token, warning } = await Odin.JWT.sign({
+          alg: this.jwtAlg,
+          header: this.jwtGenHeader,
+          payload: this.jwtGenPayload,
+          key: this.jwtAlg === 'HS256' ? this.jwtSecret : this.jwtPrivateKey
+        });
+        if (seq !== this.jwtSignSeq) return; // inputs changed while signing
+        this.jwtToken = token;
+        this.jwtGenWarning = warning;
+      } catch (e) {
+        if (seq === this.jwtSignSeq) this.jwtGenError = e.message;
+      }
+    },
+
+    jwtSetClaim(name, value) {
+      this.jwtGenError = '';
+      try {
+        const payload = Odin.JWT._parseObject(this.jwtGenPayload, 'Payload');
+        payload[name] = value;
+        this.jwtGenPayload = JSON.stringify(payload, null, 2);
+      } catch (e) {
+        this.jwtGenError = e.message;
+      }
+    },
+
+    jwtSetIat() {
+      this.jwtSetClaim('iat', Math.floor(Date.now() / 1000));
+    },
+
+    jwtSetExp(seconds) {
+      this.jwtSetClaim('exp', Math.floor(Date.now() / 1000) + seconds);
+    },
+
+    jwtClearKeys() {
+      this.jwtSecret = '';
+      this.jwtPrivateKey = '';
+      this.jwtShowSecret = false;
+      this.jwtInvalidate();
+    },
+
+    jwtOpenInDecoder() {
+      this.jwtInput = this.jwtToken;
+      this.jwtMode = 'decode';
+      this.decodeJWT();
     },
 
     jwtHighlight(obj) {

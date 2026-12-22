@@ -1074,6 +1074,17 @@ describe('Odin.FlexGridPlayground', () => {
   });
 });
 
+async function asyncIt(name, fn) {
+  try {
+    await fn();
+    _passed++;
+    console.log(`  \x1b[32m✓\x1b[0m ${name}`);
+  } catch (e) {
+    _failed++;
+    console.log(`  \x1b[31m✗ ${name}\x1b[0m\n    ${e.message}`);
+  }
+}
+
 // ================================================================
 //  Odin.KeyPair (async, needs the real Web Crypto)
 // ================================================================
@@ -1082,17 +1093,6 @@ async function keyPairTests() {
   Object.defineProperty(globalThis, 'crypto', { value: nodeCrypto.webcrypto, configurable: true, writable: true });
 
   console.log('\n\x1b[1m▶ Odin.KeyPair\x1b[0m');
-  const check = async (name, fn) => {
-    try {
-      await fn();
-      _passed++;
-      console.log(`  \x1b[32m✓\x1b[0m ${name}`);
-    } catch (e) {
-      _failed++;
-      console.log(`  \x1b[31m✗ ${name}\x1b[0m\n    ${e.message}`);
-    }
-  };
-
   // Sign with the private key, verify with the public key.
   const roundTrip = (keys, digest) => {
     const data = Buffer.from('odin');
@@ -1101,7 +1101,7 @@ async function keyPairTests() {
   };
 
   for (const [type, digest] of [['ed25519', null], ['rsa-2048', 'sha256'], ['ecdsa-p256', 'sha256'], ['rsa-4096', 'sha256']]) {
-    await check(`${type} PEM keys form a working pair`, async () => {
+    await asyncIt(`${type} PEM keys form a working pair`, async () => {
       const result = await Odin.KeyPair.generate(type);
       assert(result.keys.pem.public.startsWith('-----BEGIN PUBLIC KEY-----\n'));
       assert(result.keys.pem.private.startsWith('-----BEGIN PRIVATE KEY-----\n'));
@@ -1109,13 +1109,13 @@ async function keyPairTests() {
     });
   }
 
-  await check('JWK output drops key_ops and ext', async () => {
+  await asyncIt('JWK output drops key_ops and ext', async () => {
     const result = await Odin.KeyPair.generate('ecdsa-p256');
     const jwk = JSON.parse(result.keys.jwk.private);
     assert(jwk.d && !('key_ops' in jwk) && !('ext' in jwk));
   });
 
-  await check('ed25519 includes OpenSSH keys and fingerprint', async () => {
+  await asyncIt('ed25519 includes OpenSSH keys and fingerprint', async () => {
     const result = await Odin.KeyPair.generate('ed25519', 'me@host\nsecond line');
     assert(result.keys.openssh.public.startsWith('ssh-ed25519 AAAA'));
     assert(result.keys.openssh.public.endsWith(' me@host second line\n'));
@@ -1123,18 +1123,18 @@ async function keyPairTests() {
     assert(/^SHA256:[A-Za-z0-9+/]{43}$/.test(result.fingerprint));
   });
 
-  await check('RSA has no OpenSSH format', async () => {
+  await asyncIt('RSA has no OpenSSH format', async () => {
     const result = await Odin.KeyPair.generate('rsa-2048');
     assert(!result.keys.openssh);
   });
 
-  await check('unknown key type is rejected', async () => {
+  await asyncIt('unknown key type is rejected', async () => {
     let message = '';
     try { await Odin.KeyPair.generate('dsa'); } catch (e) { message = e.message; }
     assert(message.includes('Unknown key type'));
   });
 
-  await check('production command matches the selected type', async () => {
+  await asyncIt('production command matches the selected type', async () => {
     assert(Odin.KeyPair.productionCommand('ed25519', 'openssh').startsWith('ssh-keygen -t ed25519'));
     assert(Odin.KeyPair.productionCommand('ed25519', 'pem').includes('-algorithm ed25519'));
     assert(Odin.KeyPair.productionCommand('rsa-4096', 'pem').includes('rsa_keygen_bits:4096'));
@@ -1143,9 +1143,91 @@ async function keyPairTests() {
 }
 
 // ================================================================
+//  Odin.JWT.sign (async, verified with Node's own crypto)
+// ================================================================
+async function jwtSignTests() {
+  const nodeCrypto = require('crypto');
+  console.log('\n\x1b[1m▶ Odin.JWT.sign\x1b[0m');
+
+  const pem = { publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } };
+  const rsa = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 2048, ...pem });
+  const ec = nodeCrypto.generateKeyPairSync('ec', { namedCurve: 'P-256', ...pem });
+
+  const parts = (token) => token.split('.');
+  const json = (part) => JSON.parse(Buffer.from(part, 'base64url').toString());
+  const secret = 'k'.repeat(32);
+  const hs = (extra = {}) => Odin.JWT.sign({ alg: 'HS256', header: '', payload: '{"sub":"1"}', key: secret, ...extra });
+  const rejects = async (options, pattern) => {
+    try { await hs(options); } catch (e) { assert(pattern.test(e.message), 'unexpected message: ' + e.message); return; }
+    throw new Error('expected an error matching ' + pattern);
+  };
+
+  await asyncIt('HS256 matches Node HMAC and keeps Unicode intact', async () => {
+    const { token, warning } = await hs({ payload: '{ "name": "Frejá ⚡" }' });
+    const [h, p, sig] = parts(token);
+    assertDeepEqual(json(h), { alg: 'HS256', typ: 'JWT' });
+    assertEqual(json(p).name, 'Frejá ⚡');
+    assertEqual(sig, nodeCrypto.createHmac('sha256', secret).update(h + '.' + p).digest('base64url'));
+    assertEqual(warning, '');
+  });
+
+  await asyncIt('RS256 verifies with the public key', async () => {
+    const [h, p, sig] = parts((await hs({ alg: 'RS256', key: rsa.privateKey })).token);
+    assertEqual(json(h).alg, 'RS256');
+    assert(nodeCrypto.verify('sha256', Buffer.from(h + '.' + p), rsa.publicKey, Buffer.from(sig, 'base64url')));
+  });
+
+  await asyncIt('ES256 verifies with a 64-byte JOSE signature', async () => {
+    const [h, p, sig] = parts((await hs({ alg: 'ES256', key: ec.privateKey })).token);
+    const signature = Buffer.from(sig, 'base64url');
+    assertEqual(signature.length, 64);
+    assert(nodeCrypto.verify('sha256', Buffer.from(h + '.' + p), { key: ec.publicKey, dsaEncoding: 'ieee-p1363' }, signature));
+  });
+
+  await asyncIt('signs the payload as written, without rounding or reordering', async () => {
+    const { token } = await hs({ payload: '{\n  "id": 12345678901234567890,\n  "2": "a  b \\" c",\n  "1": 1.50\n}' });
+    assertEqual(Buffer.from(parts(token)[1], 'base64url').toString(), '{"id":12345678901234567890,"2":"a  b \\" c","1":1.50}');
+  });
+
+  await asyncIt('keeps extra header fields; the chosen algorithm wins', async () => {
+    const { token } = await hs({ header: '{"alg":"none","kid":"key-1"}' });
+    assertDeepEqual(json(parts(token)[0]), { alg: 'HS256', typ: 'JWT', kid: 'key-1' });
+  });
+
+  await asyncIt('rejects header or payload that is not a JSON object', async () => {
+    await rejects({ payload: '{bad' }, /Payload is not valid JSON/);
+    await rejects({ payload: '[1]' }, /Payload must be a JSON object/);
+    await rejects({ header: '"x"' }, /Header must be a JSON object/);
+  });
+
+  await asyncIt('explains what is wrong with the key', async () => {
+    await rejects({ key: '' }, /Enter a secret/);
+    await rejects({ alg: 'RS256', key: '' }, /Paste a private key/);
+    await rejects({ alg: 'RS256', key: 'not a pem' }, /PEM/);
+    await rejects({ alg: 'RS256', key: rsa.publicKey }, /public key/);
+    await rejects({ alg: 'RS256', key: '-----BEGIN RSA PRIVATE KEY-----\nAA==\n-----END RSA PRIVATE KEY-----' }, /openssl pkcs8 -topk8/);
+    await rejects({ alg: 'RS256', key: '-----BEGIN ENCRYPTED PRIVATE KEY-----\nAA==\n-----END ENCRYPTED PRIVATE KEY-----' }, /passphrase/);
+    await rejects({ alg: 'RS256', key: ec.privateKey }, /RS256 needs an RSA/);
+    await rejects({ alg: 'ES256', key: rsa.privateKey }, /ES256 needs an EC P-256/);
+    await rejects({ alg: 'none' }, /Unsupported algorithm/);
+  });
+
+  await asyncIt('accepts a PEM pasted with literal \\n sequences', async () => {
+    const oneLine = ec.privateKey.trim().replace(/\n/g, '\\n');
+    assertEqual(parts((await hs({ alg: 'ES256', key: oneLine })).token).length, 3);
+  });
+
+  await asyncIt('warns about keys below the RFC 7518 minimum size', async () => {
+    assert(/32 bytes/.test((await hs({ key: 'short' })).warning));
+    const small = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 1024, ...pem });
+    assert(/2048/.test((await hs({ alg: 'RS256', key: small.privateKey })).warning));
+  });
+}
+
+// ================================================================
 //  Summary
 // ================================================================
-keyPairTests().then(() => {
+keyPairTests().then(jwtSignTests).then(() => {
   console.log('\n' + '='.repeat(50));
   console.log(`\x1b[1mResults: ${_passed} passed, ${_failed} failed\x1b[0m`);
   if (_failed > 0) {
