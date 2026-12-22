@@ -1,5 +1,5 @@
 /* ================================================================
-   Odin Dev Toolkit — End-to-End Tests (all 19 tools, real browser)
+   Odin Dev Toolkit — End-to-End Tests (all 20 tools, real browser)
    Run: node _e2e.js      (needs Playwright + Chromium)
    Starts its own static server on a random local port.
    ================================================================ */
@@ -239,7 +239,7 @@ test('jwt', 'signs HS256 from the form and opens it in the decoder', async (page
   const [h, p, sig] = token.split('.');
   assert.strictEqual(sig, nodeCrypto.createHmac('sha256', 's'.repeat(32)).update(`${h}.${p}`).digest('base64url'));
   assert.strictEqual(warning, '');
-  assert(await page.locator('#jwt-token').isVisible());
+  await page.locator('#jwt-token').waitFor(); // x-show reveals on the next tick
   await click(page, 'jwtOpenInDecoder()');
   assert.strictEqual(await state(page, 'd.jwtPayload.name'), 'Freyja');
 });
@@ -482,6 +482,89 @@ test('keypair', 'generates a key pair and keeps it out of storage', async (page)
   assert(!stored.includes('PRIVATE KEY'));
 });
 
+/* ---- 20. Signature Builder ---- */
+const paramValue = (page, name) => page.locator(`textarea[aria-label="Value of ${name}"]`);
+const sigSign = async (page) => {
+  await click(page, 'sigSign()');
+  await page.waitForFunction(() => {
+    const d = Alpine.$data(document.querySelector('[x-data]'));
+    return d.sigSignature || d.sigError;
+  });
+  return state(page, '({ signature: d.sigSignature, error: d.sigError })');
+};
+const rsaPem = () => nodeCrypto.generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+  publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
+});
+
+test('signature', 'SNAP access token: signs clientKey|timestamp with the private key', async (page) => {
+  const keys = rsaPem();
+  await open(page, 'signature');
+  await page.click('[data-preset="snap-token"]');
+  await paramValue(page, 'X-CLIENT-KEY').fill('client-123');
+  await page.click('[aria-label="Set X-TIMESTAMP to now"]');
+  const timestamp = await paramValue(page, 'X-TIMESTAMP').inputValue();
+  assert(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00$/.test(timestamp), timestamp);
+  await page.fill('#sig-key', keys.privateKey);
+  const { signature, error } = await sigSign(page);
+  assert.strictEqual(signature, nodeCrypto.sign('sha256', Buffer.from(`client-123|${timestamp}`), keys.privateKey).toString('base64'), error);
+  await page.locator('#sig-output').waitFor();
+});
+test('signature', 'SNAP transaction: HMAC-SHA512 over the minified body digest', async (page) => {
+  await open(page, 'signature');
+  await page.click('[data-preset="snap-hmac"]');
+  await paramValue(page, 'AccessToken').fill('tok');
+  await paramValue(page, 'RequestBody').fill('{\n  "amount": "10000.00"\n}');
+  await paramValue(page, 'X-TIMESTAMP').fill('2026-01-31T08:30:00+07:00');
+  await page.fill('#sig-secret', 'client-secret');
+  const digest = nodeCrypto.createHash('sha256').update('{"amount":"10000.00"}').digest('hex');
+  const expected = `POST:/v1.0/balance-inquiry:tok:${digest}:2026-01-31T08:30:00+07:00`;
+  await wait(page);
+  assert.strictEqual(await page.locator('#sig-preview').textContent(), expected);
+  const { signature } = await sigSign(page);
+  assert.strictEqual(signature, nodeCrypto.createHmac('sha512', 'client-secret').update(expected).digest('base64'));
+});
+test('signature', 'custom parameters and template, with live preview and errors', async (page) => {
+  await open(page, 'signature');
+  await click(page, 'sigAddParam()');
+  await page.locator('input[aria-label="Name of parameter 3"]').fill('nonce');
+  await paramValue(page, 'nonce').fill('n1');
+  await page.click('[aria-label="Remove X-CLIENT-KEY"]');
+  await fill(page, '#sig-template', '{nonce|upper}\n{X-TIMESTAMP}');
+  await paramValue(page, 'X-TIMESTAMP').fill('t1');
+  await wait(page);
+  assert.strictEqual(await page.locator('#sig-preview').textContent(), 'N1\nt1');
+  await fill(page, '#sig-template', '{typo}');
+  assert((await state(page, 'd.sigPreviewError')).includes('No parameter named "typo"'));
+  assert(/No parameter named/.test((await sigSign(page)).error));
+});
+test('signature', 'a signature is cleared when anything changes', async (page) => {
+  await open(page, 'signature');
+  await page.selectOption('#sig-algorithm', 'hmac-sha256');
+  await page.fill('#sig-secret', 's');
+  assert((await sigSign(page)).signature);
+  await paramValue(page, 'X-CLIENT-KEY').fill('changed');
+  assert.strictEqual(await state(page, 'd.sigSignature'), '');
+  assert((await sigSign(page)).signature);
+  await click(page, "sigEncoding = 'hex'");
+  assert.strictEqual(await state(page, 'd.sigSignature'), '');
+});
+test('signature', 'the recipe survives a reload; values, keys and secrets are not stored', async (page) => {
+  await open(page, 'signature');
+  await page.click('[data-preset="snap-hmac"]');
+  await paramValue(page, 'AccessToken').fill('do-not-store-token');
+  await page.fill('#sig-secret', 'do-not-store-secret');
+  await page.selectOption('#sig-algorithm', 'rsa-sha256');
+  await page.fill('#sig-key', rsaPem().privateKey);
+  await fill(page, '#sig-template', '{AccessToken}#{X-TIMESTAMP}');
+  const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
+  assert(!/do-not-store|PRIVATE KEY/.test(stored), stored);
+  await page.reload(); await wait(page);
+  assert.strictEqual(await page.locator('#sig-template').inputValue(), '{AccessToken}#{X-TIMESTAMP}');
+  assert.strictEqual(await paramValue(page, 'AccessToken').inputValue(), '');
+  assert.strictEqual(await state(page, 'd.sigAlgorithm'), 'rsa-sha256');
+});
+
 /* ---- App shell ---- */
 test('app', 'loads without JavaScript errors', async (page, errors) => {
   assert.strictEqual(errors.length, 0, 'page errors: ' + errors.join(' | '));
@@ -502,7 +585,7 @@ test('app', 'web fonts load from this site, with no external requests', async (p
 });
 test('app', 'every tool panel opens', async (page) => {
   const tools = ['pomodoro', 'regex', 'qr', 'json', 'xml', 'diff', 'password', 'modelgen', 'jwt', 'imgshrink',
-    'caseconv', 'flexgrid', 'base64', 'urlcodec', 'timestamp', 'uuid', 'hash', 'yaml', 'keypair'];
+    'caseconv', 'flexgrid', 'base64', 'urlcodec', 'timestamp', 'uuid', 'hash', 'yaml', 'keypair', 'signature'];
   for (const t of tools) {
     await open(page, t);
     assert(await page.locator(`[x-show="activeTool === '${t}'"]`).isVisible(), t);

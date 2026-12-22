@@ -1225,9 +1225,137 @@ async function jwtSignTests() {
 }
 
 // ================================================================
+//  Odin.Signature (async, verified with Node's own crypto)
+// ================================================================
+async function signatureTests() {
+  const nodeCrypto = require('crypto');
+  console.log('\n\x1b[1m▶ Odin.Signature\x1b[0m');
+
+  const pem = { publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } };
+  const rsa = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 2048, ...pem });
+  const ec = nodeCrypto.generateKeyPairSync('ec', { namedCurve: 'P-256', ...pem });
+  const ed = nodeCrypto.generateKeyPairSync('ed25519', pem);
+  const pkcs1 = nodeCrypto.createPrivateKey(rsa.privateKey).export({ type: 'pkcs1', format: 'pem' });
+  const bare = (text) => text.replace(/-----[^-]+-----|\s+/g, '');
+
+  const S = () => Odin.Signature;
+  const params = (object) => Object.entries(object).map(([name, value]) => ({ name, value }));
+  const build = (template, object = {}) => S().buildString(template, params(object));
+  const sign = (options) => S().sign({ algorithm: 'rsa-sha256', template: '{a}|{b}', params: params({ a: 'x', b: 'y' }), key: rsa.privateKey, encoding: 'base64', ...options });
+  const rejects = async (promise, pattern) => {
+    try { await promise; } catch (e) { assert(pattern.test(e.message), 'unexpected message: ' + e.message); return; }
+    throw new Error('expected an error matching ' + pattern);
+  };
+
+  await asyncIt('joins parameters exactly as the template says', async () => {
+    const { text } = await build('{X-CLIENT-KEY}|{ X-TIMESTAMP }\n:{X-CLIENT-KEY}', { 'X-CLIENT-KEY': 'abc', 'X-TIMESTAMP': '{X-CLIENT-KEY}' });
+    assertEqual(text, 'abc|{X-CLIENT-KEY}\n:abc');
+  });
+
+  await asyncIt('builds the SNAP body digest: minify then SHA-256 hex', async () => {
+    const body = '{\n  "id": 12345678901234567890,\n  "note": "a  b"\n}';
+    const minified = '{"id":12345678901234567890,"note":"a  b"}';
+    assertEqual((await build('{body|minify}', { body })).text, minified);
+    assertEqual((await build('{body|minify|sha256}', { body })).text, nodeCrypto.createHash('sha256').update(minified).digest('hex'));
+    assertEqual((await build('{body|minify|sha256}', { body: '' })).text, nodeCrypto.createHash('sha256').update('').digest('hex'));
+  });
+
+  await asyncIt('supports the other transforms', async () => {
+    const v = { v: ' Ab & ñ ' };
+    assertEqual((await build('{v|trim|upper}', v)).text, 'AB & Ñ');
+    assertEqual((await build('{v|trim|lower}', v)).text, 'ab & ñ');
+    assertEqual((await build('{v|urlencode}', v)).text, encodeURIComponent(v.v));
+    assertEqual((await build('{v|base64}', v)).text, Buffer.from(v.v).toString('base64'));
+    assertEqual((await build('{v|sha512}', v)).text, nodeCrypto.createHash('sha512').update(v.v).digest('hex'));
+    assertEqual((await build('{v|sha256base64}', v)).text, nodeCrypto.createHash('sha256').update(v.v).digest('base64'));
+  });
+
+  await asyncIt('refuses to sign a mistyped template', async () => {
+    await rejects(build('{a}|{B}', { a: '1', b: '2' }), /No parameter named "B"/);
+    await rejects(build('{a|sha257}', { a: '1' }), /Unknown transform "sha257"/);
+    await rejects(build('{a}|{b', { a: '1', b: '2' }), /Unmatched/);
+    await rejects(build('{a|minify}', { a: '{oops' }), /"a" is not valid JSON/);
+    await rejects(S().buildString('{a}', [{ name: 'a', value: '1' }, { name: 'a', value: '2' }]), /"a" is listed twice/);
+    await rejects(build('', {}), /template is empty/);
+  });
+
+  await asyncIt('warns about empty, padded and unused parameters', async () => {
+    const { warnings } = await build('{a}|{b}', { a: '', b: 'x ', c: '1' });
+    assert(warnings.some((w) => /"a" is empty/.test(w)), warnings.join());
+    assert(warnings.some((w) => /"b" starts or ends with/.test(w)), warnings.join());
+    assert(warnings.some((w) => /"c" is not used/.test(w)), warnings.join());
+    assertDeepEqual((await build('{a|trim}', { a: ' x ' })).warnings, []);
+  });
+
+  await asyncIt('SHA256withRSA, SHA512withRSA and Ed25519 match Node byte for byte', async () => {
+    const data = Buffer.from('x|y');
+    const out = await sign({});
+    assertEqual(out.stringToSign, 'x|y');
+    assertEqual(out.signature, nodeCrypto.sign('sha256', data, rsa.privateKey).toString('base64'));
+    assertEqual((await sign({ algorithm: 'rsa-sha512' })).signature, nodeCrypto.sign('sha512', data, rsa.privateKey).toString('base64'));
+    assertEqual((await sign({ algorithm: 'ed25519', key: ed.privateKey })).signature, nodeCrypto.sign(null, data, ed.privateKey).toString('base64'));
+  });
+
+  await asyncIt('RSA-PSS verifies with a 32-byte salt', async () => {
+    const { signature } = await sign({ algorithm: 'rsa-pss-sha256' });
+    const key = { key: rsa.publicKey, padding: nodeCrypto.constants.RSA_PKCS1_PSS_PADDING, saltLength: 32 };
+    assert(nodeCrypto.verify('sha256', Buffer.from('x|y'), key, Buffer.from(signature, 'base64')));
+  });
+
+  await asyncIt('ECDSA is DER by default (Java/OpenSSL) and r||s on request', async () => {
+    // Repeated so that values needing DER zero-stripping or padding come up
+    for (let i = 0; i < 200; i++) {
+      const { signature } = await sign({ algorithm: 'ecdsa-p256', key: ec.privateKey });
+      assert(nodeCrypto.verify('sha256', Buffer.from('x|y'), ec.publicKey, Buffer.from(signature, 'base64')), 'run ' + i);
+    }
+    const raw = Buffer.from((await sign({ algorithm: 'ecdsa-p256-raw', key: ec.privateKey })).signature, 'base64');
+    assertEqual(raw.length, 64);
+    assert(nodeCrypto.verify('sha256', Buffer.from('x|y'), { key: ec.publicKey, dsaEncoding: 'ieee-p1363' }, raw));
+  });
+
+  await asyncIt('HMAC-SHA256 and HMAC-SHA512 match Node', async () => {
+    for (const hash of ['sha256', 'sha512']) {
+      const { signature } = await sign({ algorithm: 'hmac-' + hash, key: 'secret' });
+      assertEqual(signature, nodeCrypto.createHmac(hash, 'secret').update('x|y').digest('base64'));
+    }
+  });
+
+  await asyncIt('outputs base64, base64url or hex', async () => {
+    const expected = nodeCrypto.sign('sha256', Buffer.from('x|y'), rsa.privateKey);
+    assertEqual((await sign({ encoding: 'base64url' })).signature, expected.toString('base64url'));
+    assertEqual((await sign({ encoding: 'hex' })).signature, expected.toString('hex'));
+  });
+
+  await asyncIt('accepts PKCS#1, header-less base64 and literal \\n keys', async () => {
+    const expected = (await sign({})).signature;
+    for (const key of [pkcs1, bare(rsa.privateKey), bare(pkcs1), rsa.privateKey.trim().replace(/\n/g, '\\n')]) {
+      assertEqual((await sign({ key })).signature, expected);
+    }
+  });
+
+  await asyncIt('explains what is wrong with the key', async () => {
+    await rejects(sign({ key: '' }), /Paste a private key/);
+    await rejects(sign({ algorithm: 'hmac-sha256', key: '' }), /Enter a secret/);
+    await rejects(sign({ key: rsa.publicKey }), /public key/);
+    await rejects(sign({ key: '-----BEGIN ENCRYPTED PRIVATE KEY-----\nAA==\n-----END ENCRYPTED PRIVATE KEY-----' }), /passphrase/);
+    await rejects(sign({ key: '-----BEGIN OPENSSH PRIVATE KEY-----\nAA==\n-----END OPENSSH PRIVATE KEY-----' }), /openssl pkcs8 -topk8/);
+    await rejects(sign({ key: ec.privateKey }), /needs an RSA private key/);
+    await rejects(sign({ key: 'hello world!' }), /not a private key/i);
+    await rejects(sign({ algorithm: 'md5' }), /Unsupported algorithm/);
+  });
+
+  await asyncIt('formats a timestamp as ISO 8601 with the local offset', async () => {
+    const date = new Date('2026-12-22T01:02:03.456Z');
+    const text = S().timestamp(date);
+    assert(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$/.test(text), text);
+    assertEqual(new Date(text).getTime(), date.getTime() - 456);
+  });
+}
+
+// ================================================================
 //  Summary
 // ================================================================
-keyPairTests().then(jwtSignTests).then(() => {
+keyPairTests().then(jwtSignTests).then(signatureTests).then(() => {
   console.log('\n' + '='.repeat(50));
   console.log(`\x1b[1mResults: ${_passed} passed, ${_failed} failed\x1b[0m`);
   if (_failed > 0) {
