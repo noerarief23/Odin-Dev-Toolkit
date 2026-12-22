@@ -1597,7 +1597,7 @@
               x-model="diffLeftInput"
               @input.debounce.300ms="runDiffCheck()"
               class="textarea-valhalla code-input h-[18rem]"
-              :placeholder="diffMode === 'json' ? '{\n  \"name\": \"Odin\"\n}' : '<root>\n  <name>Odin</name>\n</root>'"
+              :placeholder="diffMode === 'json' ? '{\n  &quot;name&quot;: &quot;Odin&quot;\n}' : '<root>\n  <name>Odin</name>\n</root>'"
               spellcheck="false"
             ></textarea>
           </div>
@@ -1609,7 +1609,7 @@
               x-model="diffRightInput"
               @input.debounce.300ms="runDiffCheck()"
               class="textarea-valhalla code-input h-[18rem]"
-              :placeholder="diffMode === 'json' ? '{\n  \"name\": \"Thor\"\n}' : '<root>\n  <name>Thor</name>\n</root>'"
+              :placeholder="diffMode === 'json' ? '{\n  &quot;name&quot;: &quot;Thor&quot;\n}' : '<root>\n  <name>Thor</name>\n</root>'"
               spellcheck="false"
             ></textarea>
           </div>
@@ -3123,7 +3123,7 @@ Example:
                 x-model="yamlInput"
                 @input.debounce.300ms="yamlConvert()"
                 class="textarea-valhalla code-input h-[28rem]"
-                :placeholder="yamlMode === 'yaml2json' ? 'name: Odin\nversion: 1.0\ntools:\n  - timer\n  - regex' : '{\n  \"name\": \"Odin\",\n  \"version\": 1.0\n}'"
+                :placeholder="yamlMode === 'yaml2json' ? 'name: Odin\nversion: 1.0\ntools:\n  - timer\n  - regex' : '{\n  &quot;name&quot;: &quot;Odin&quot;,\n  &quot;version&quot;: 1.0\n}'"
                 spellcheck="false"
               ></textarea>
             </div>
@@ -3429,6 +3429,7 @@ Example:
        SCRIPTS
        ============================================================ -->
   <!-- QR Code Library -->
+  <script src="vendor/js-yaml.min.js"></script>
   <script src="vendor/qrcode.min.js"></script>
 
   <!-- Prism.js (Syntax Highlighting) -->

@@ -39,6 +39,8 @@
 - **Prism.js** for syntax highlighting (JSON, XML/Markup, C#, Go, Python, PHP)
 - **Lucide Icons**
 - **QRCode Generator** (qrcode-generator)
+- **js-yaml** for YAML parsing and output
+- **Inter** & **JetBrains Mono** fonts, self-hosted
 - **Web Audio API** for Productive timer sounds
 - **Canvas API** for client-side image processing
 
@@ -78,6 +80,7 @@ Then open `http://localhost:8000` (or simply open `index.html` directly).
 ├── manifest.json           # PWA manifest
 ├── sw.js                   # Service worker (cache-first)
 ├── _test.js                # Unit tests (node _test.js)
+├── _e2e.js                 # Browser tests for all tools (node _e2e.js, needs Playwright)
 ├── css/
 │   └── valhalla.css        # Deep Valhalla theme & component styles
 ├── js/
@@ -87,6 +90,8 @@ Then open `http://localhost:8000` (or simply open `index.html` directly).
 │   ├── tailwindcss.js
 │   ├── prism.js + prism.css + language modules
 │   ├── qrcode.min.js
+│   ├── js-yaml.min.js
+│   ├── fonts/
 │   └── lucide.min.js
 └── icons/
     └── icon-odin.png

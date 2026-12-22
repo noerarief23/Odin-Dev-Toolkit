@@ -159,6 +159,13 @@ test('xml', 'indents children of single-letter and self-nested tags', async (pag
   assert.strictEqual(await state(page, 'd.xmlOutput'), '<root>\n  <p>\n    <item>1</item>\n  </p>\n</root>');
 });
 
+test('xml', 'beautify leaves CDATA and comments untouched', async (page) => {
+  await open(page, 'xml');
+  await fill(page, '#xml-input', '<a><![CDATA[<i> </i><j></j>]]><!-- <k> </k> --></a>');
+  await click(page, 'beautifyXml()');
+  assert.strictEqual(await state(page, 'd.xmlOutput'), '<a>\n  <![CDATA[<i> </i><j></j>]]>\n  <!-- <k> </k> -->\n</a>');
+});
+
 /* ---- 6. Diff ---- */
 test('diff', 'reports a changed value in JSON and XML mode', async (page) => {
   await open(page, 'diff');
@@ -361,6 +368,21 @@ for (const [name, value] of [
     assert.deepStrictEqual(await toJson(page, r.out), value);
   });
 }
+test('yaml', 'invalid input shows an error instead of output', async (page) => {
+  const r = await yaml(page, 'yaml2json', 'a: [1,\nb: }');
+  assert(r.err.startsWith('Invalid YAML'), r.err);
+  assert.strictEqual(r.out, '');
+});
+test('yaml', 'keeps dates as written and applies merge keys', async (page) => {
+  assert.deepStrictEqual(await toJson(page, 'd: 2024-01-01\nbase: &b\n  x: 1\nc:\n  <<: *b\n  y: 2'),
+    { d: '2024-01-01', base: { x: 1 }, c: { x: 1, y: 2 } });
+});
+test('yaml', 'rejects alias expansion bombs', async (page) => {
+  let src = 'a0: &a0 [x, x, x, x, x, x, x, x, x, x]\n';
+  for (let i = 1; i < 9; i++) src += `a${i}: &a${i} [${Array(10).fill('*a' + (i - 1)).join(', ')}]\n`;
+  const r = await yaml(page, 'yaml2json', src);
+  assert(/too large/.test(r.err), r.err || 'no error');
+});
 test('yaml', 'JSONPath query returns a nested value', async (page) => {
   await yaml(page, 'yaml2json', 'a:\n  - b: 7');
   const out = await page.evaluate(() => Odin.YAML.queryJSONPath('{"a":[{"b":7}]}', '$.a[0].b'));
@@ -384,10 +406,18 @@ test('keypair', 'generates a key pair and keeps it out of storage', async (page)
 test('app', 'loads without JavaScript errors', async (page, errors) => {
   assert.strictEqual(errors.length, 0, 'page errors: ' + errors.join(' | '));
 });
-test('app', 'web fonts are not blocked by the CSP', async (page) => {
+test('app', 'web fonts load from this site, with no external requests', async (page) => {
+  const external = [];
+  page.on('request', (r) => !/^(http:\/\/127\.0\.0\.1|data:|blob:)/.test(r.url()) && external.push(r.url()));
   const blocked = [];
   page.on('console', (m) => m.text().includes('Content Security Policy') && blocked.push(m.text()));
   await page.reload(); await wait(page);
+  const loaded = await page.evaluate(async () => {
+    const results = await Promise.all(['16px Inter', '16px "JetBrains Mono"'].map((f) => document.fonts.load(f)));
+    return results.map((faces) => faces.length > 0);
+  });
+  assert.deepStrictEqual(loaded, [true, true]);
+  assert.deepStrictEqual(external, []);
   assert.strictEqual(blocked.length, 0, blocked[0]);
 });
 test('app', 'every tool panel opens', async (page) => {
@@ -424,8 +454,6 @@ test('app', 'works offline after the first visit (service worker)', async (page)
 
   for (const t of tests.filter((t) => !only || t.tool === only)) {
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, timezoneId: 'UTC', acceptDownloads: true });
-    // Fonts are the only external request; block them so the run is hermetic.
-    await context.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
     const page = await context.newPage();
     page.setDefaultTimeout(6000);
     const errors = [];
