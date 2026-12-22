@@ -1,6 +1,6 @@
 /* ================================================================
    Odin Dev Toolkit — Core Logic
-   19 tools: Key Pair Generator, Pomodoro, Regex, QR Code, JSON/XML Formatter,
+   20 tools: Signature Builder, Key Pair Generator, Pomodoro, Regex, QR Code, JSON/XML Formatter,
    Diff Checker, Password Guard, Model Generator, JWT Explorer,
    Image Shrink, Case Converter, Flex/Grid Lab, Base64 Codec, URL Encoder, Timestamp Converter, UUID Generator, Hash Generator, YAML Converter
    ================================================================ */
@@ -2547,7 +2547,7 @@ Odin.Pomodoro = {
 
 
 /* ================================================================
-   Odin.JWT — Local-only JWT Decoder
+   Odin.JWT — Local-only JWT decoder and signer
    ================================================================ */
 Odin.JWT = {
   _b64urlDecode(str) {
@@ -2599,6 +2599,88 @@ Odin.JWT = {
   formatTimestamp(val) {
     if (typeof val !== 'number') return null;
     try { return new Date(val * 1000).toISOString(); } catch (_) { return null; }
+  },
+
+  // ---- Signing ----
+  SIGNERS: {
+    HS256: { importParams: { name: 'HMAC', hash: 'SHA-256' }, signParams: 'HMAC' },
+    RS256: { importParams: { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, signParams: 'RSASSA-PKCS1-v1_5', keyKind: 'an RSA' },
+    // Web Crypto already returns ECDSA signatures in the r||s form JWS expects
+    ES256: { importParams: { name: 'ECDSA', namedCurve: 'P-256' }, signParams: { name: 'ECDSA', hash: 'SHA-256' }, keyKind: 'an EC P-256' }
+  },
+
+  /** Returns { token, warning }. `key` is the secret (HS256) or a PKCS#8 PEM private key. */
+  async sign({ alg, header, payload, key }) {
+    if (!Object.prototype.hasOwnProperty.call(this.SIGNERS, alg)) throw new Error('Unsupported algorithm: ' + alg);
+    const config = this.SIGNERS[alg];
+
+    const extra = header && header.trim() ? this._parseObject(header, 'Header') : {};
+    const headerText = JSON.stringify({ alg, typ: 'JWT', ...extra, alg });
+
+    // Sign the payload text as typed, only removing whitespace outside strings.
+    // Re-serialising would round large integers and reorder numeric keys.
+    this._parseObject(payload, 'Payload');
+    const payloadText = payload.replace(/("(?:\\.|[^"\\])*")|\s+/g, '$1');
+
+    const cryptoKey = await this._importKey(alg, key);
+    const signingInput = this._b64urlEncode(new TextEncoder().encode(headerText)) + '.' +
+      this._b64urlEncode(new TextEncoder().encode(payloadText));
+    const signature = await crypto.subtle.sign(config.signParams, cryptoKey, new TextEncoder().encode(signingInput));
+
+    let warning = '';
+    if (alg === 'HS256' && new TextEncoder().encode(key).length < 32) {
+      warning = 'This secret is shorter than 32 bytes. HS256 requires at least 32, and short secrets can be brute-forced.';
+    } else if (alg === 'RS256' && cryptoKey.algorithm.modulusLength < 2048) {
+      warning = 'This RSA key is smaller than 2048 bits, the minimum for RS256.';
+    }
+
+    return { token: signingInput + '.' + this._b64urlEncode(signature), warning };
+  },
+
+  _parseObject(text, label) {
+    let value;
+    try { value = JSON.parse(text); }
+    catch (e) { throw new Error(label + ' is not valid JSON: ' + e.message); }
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+      throw new Error(label + ' must be a JSON object');
+    }
+    return value;
+  },
+
+  _b64urlEncode(buffer) {
+    return Odin.Hash._formatHash(buffer, 'base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  },
+
+  async _importKey(alg, key) {
+    const { importParams, keyKind } = this.SIGNERS[alg];
+
+    if (alg === 'HS256') {
+      if (!key) throw new Error('Enter a secret');
+      return crypto.subtle.importKey('raw', new TextEncoder().encode(key), importParams, false, ['sign']);
+    }
+
+    // Keys copied from .env files or JSON often carry literal "\n" sequences
+    const pem = String(key || '').replace(/\\n/g, '\n').trim();
+    if (!pem) throw new Error('Paste a private key in PEM format');
+
+    const match = pem.match(/^-----BEGIN ([A-Z0-9 ]+)-----([\s\S]*?)-----END \1-----$/);
+    if (!match) throw new Error('Not a PEM key. It should start with -----BEGIN PRIVATE KEY-----');
+
+    const [, label, body] = match;
+    if (label.includes('PUBLIC KEY')) throw new Error('That is a public key. Signing needs the private key.');
+    if (label === 'ENCRYPTED PRIVATE KEY' || body.includes('ENCRYPTED')) {
+      throw new Error('This key is protected by a passphrase. Remove it first: openssl pkcs8 -topk8 -nocrypt -in key.pem -out private.pem');
+    }
+    if (label !== 'PRIVATE KEY') {
+      throw new Error('"' + label + '" is not supported. Convert it to PKCS#8: openssl pkcs8 -topk8 -nocrypt -in key.pem -out private.pem');
+    }
+
+    try {
+      const der = Uint8Array.from(atob(body.replace(/\s+/g, '')), (c) => c.charCodeAt(0));
+      return await crypto.subtle.importKey('pkcs8', der, importParams, false, ['sign']);
+    } catch (_) {
+      throw new Error(alg + ' needs ' + keyKind + ' private key; this one could not be loaded.');
+    }
   }
 };
 
@@ -3154,6 +3236,210 @@ Odin.KeyPair = {
 
 
 /* ================================================================
+   Odin.Signature — Build a string from parameters and sign it
+   Keys and secrets stay in memory only. Never write them to storage.
+   ================================================================ */
+Odin.Signature = {
+  ALGORITHMS: {
+    'rsa-sha256': { label: 'SHA256withRSA', family: 'RSA', importParams: { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' } },
+    'rsa-sha512': { label: 'SHA512withRSA', family: 'RSA', importParams: { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-512' } },
+    'rsa-pss-sha256': { label: 'RSA-PSS SHA-256', family: 'RSA', importParams: { name: 'RSA-PSS', hash: 'SHA-256' }, signParams: { name: 'RSA-PSS', saltLength: 32 } },
+    'ecdsa-p256': { label: 'SHA256withECDSA · P-256 (DER)', family: 'EC P-256', importParams: { name: 'ECDSA', namedCurve: 'P-256' }, signParams: { name: 'ECDSA', hash: 'SHA-256' }, der: true },
+    'ecdsa-p256-raw': { label: 'ECDSA P-256 SHA-256 (r||s)', family: 'EC P-256', importParams: { name: 'ECDSA', namedCurve: 'P-256' }, signParams: { name: 'ECDSA', hash: 'SHA-256' } },
+    'ed25519': { label: 'Ed25519', family: 'Ed25519', importParams: { name: 'Ed25519' } },
+    'hmac-sha256': { label: 'HMAC-SHA256', hmac: true, importParams: { name: 'HMAC', hash: 'SHA-256' } },
+    'hmac-sha512': { label: 'HMAC-SHA512', hmac: true, importParams: { name: 'HMAC', hash: 'SHA-512' } }
+  },
+
+  // Used in a template as {name|transform|transform}
+  TRANSFORMS: {
+    minify: (value, name) => {
+      if (!value.trim()) return '';
+      try { JSON.parse(value); }
+      catch (e) { throw new Error('"' + name + '" is not valid JSON, so it cannot be minified: ' + e.message); }
+      // Remove whitespace outside strings only; re-serialising would change numbers
+      return value.replace(/("(?:\\.|[^"\\])*")|\s+/g, '$1');
+    },
+    sha256: async (value) => Odin.Hash.sha256(value, 'hex'),
+    sha512: async (value) => Odin.Hash._formatHash(await crypto.subtle.digest('SHA-512', new TextEncoder().encode(value)), 'hex'),
+    sha256base64: async (value) => Odin.Hash.sha256(value, 'base64'),
+    base64: (value) => Odin.Hash._formatHash(new TextEncoder().encode(value), 'base64'),
+    urlencode: (value) => encodeURIComponent(value),
+    lower: (value) => value.toLowerCase(),
+    upper: (value) => value.toUpperCase(),
+    trim: (value) => value.trim()
+  },
+
+  PRESETS: [
+    {
+      id: 'snap-token', label: 'SNAP BI · Access token', algorithm: 'rsa-sha256',
+      template: '{X-CLIENT-KEY}|{X-TIMESTAMP}',
+      params: [['X-CLIENT-KEY', ''], ['X-TIMESTAMP', '']]
+    },
+    {
+      id: 'snap-rsa', label: 'SNAP BI · Transaction (RSA)', algorithm: 'rsa-sha256',
+      template: '{HTTPMethod|upper}:{EndpointUrl}:{RequestBody|minify|sha256}:{X-TIMESTAMP}',
+      params: [['HTTPMethod', 'POST'], ['EndpointUrl', '/v1.0/balance-inquiry'], ['RequestBody', '{\n  "partnerReferenceNo": "2020102900000000000001"\n}'], ['X-TIMESTAMP', '']]
+    },
+    {
+      id: 'snap-hmac', label: 'SNAP BI · Transaction (HMAC)', algorithm: 'hmac-sha512',
+      template: '{HTTPMethod|upper}:{EndpointUrl}:{AccessToken}:{RequestBody|minify|sha256}:{X-TIMESTAMP}',
+      params: [['HTTPMethod', 'POST'], ['EndpointUrl', '/v1.0/balance-inquiry'], ['AccessToken', ''], ['RequestBody', '{\n  "partnerReferenceNo": "2020102900000000000001"\n}'], ['X-TIMESTAMP', '']]
+    }
+  ],
+
+  /** Returns { text, warnings } for a template such as "{A}|{B|sha256}". */
+  async buildString(template, params) {
+    if (!template) throw new Error('The template is empty');
+
+    const values = new Map();
+    for (const { name, value } of params) {
+      const key = name.trim();
+      if (!key) continue;
+      if (values.has(key)) throw new Error('"' + key + '" is listed twice');
+      values.set(key, String(value));
+    }
+
+    // Splitting on a capturing group puts the placeholders at odd positions
+    const pieces = template.split(/\{([^{}]*)\}/);
+    const used = new Set();
+    const warnings = new Set();
+    let text = '';
+
+    for (let i = 0; i < pieces.length; i++) {
+      if (i % 2 === 0) {
+        if (/[{}]/.test(pieces[i])) throw new Error('Unmatched { or } in the template');
+        text += pieces[i];
+        continue;
+      }
+
+      const [name, ...transforms] = pieces[i].split('|').map((part) => part.trim());
+      if (!values.has(name)) throw new Error('No parameter named "' + name + '"');
+      used.add(name);
+
+      let value = values.get(name);
+      if (value === '') warnings.add('"' + name + '" is empty.');
+      else if (value !== value.trim() && !transforms.some((t) => t === 'trim' || t === 'minify')) {
+        warnings.add('"' + name + '" starts or ends with a space or line break, and it is being signed.');
+      }
+
+      for (const transform of transforms) {
+        if (!Object.prototype.hasOwnProperty.call(this.TRANSFORMS, transform)) {
+          throw new Error('Unknown transform "' + transform + '"');
+        }
+        value = await this.TRANSFORMS[transform](value, name);
+      }
+      text += value;
+    }
+
+    for (const name of values.keys()) {
+      if (!used.has(name)) warnings.add('"' + name + '" is not used in the template.');
+    }
+    return { text, warnings: [...warnings] };
+  },
+
+  /** `key` is the secret for HMAC, otherwise a private key. */
+  async sign({ algorithm, template, params, key, encoding = 'base64' }) {
+    if (!Object.prototype.hasOwnProperty.call(this.ALGORITHMS, algorithm)) {
+      throw new Error('Unsupported algorithm: ' + algorithm);
+    }
+    const config = this.ALGORITHMS[algorithm];
+    const { text, warnings } = await this.buildString(template, params);
+    const cryptoKey = config.hmac ? await this._importSecret(config, key) : await this._importPrivateKey(config, key);
+
+    let bytes = new Uint8Array(await crypto.subtle.sign(
+      config.signParams || config.importParams.name, cryptoKey, new TextEncoder().encode(text)
+    ));
+    if (config.der) bytes = this._ecdsaToDer(bytes);
+
+    let signature;
+    if (encoding === 'base64url') signature = Odin.JWT._b64urlEncode(bytes);
+    else signature = Odin.Hash._formatHash(bytes, encoding);
+
+    return { signature, stringToSign: text, warnings };
+  },
+
+  /** ISO 8601 with the local UTC offset, e.g. 2026-01-31T08:30:00+07:00 */
+  timestamp(date = new Date()) {
+    const pad = (n) => String(Math.floor(n)).padStart(2, '0');
+    const offset = -date.getTimezoneOffset();
+    const local = new Date(date.getTime() + offset * 60000);
+    return local.toISOString().slice(0, 19) + (offset < 0 ? '-' : '+') +
+      pad(Math.abs(offset) / 60) + ':' + pad(Math.abs(offset) % 60);
+  },
+
+  async _importSecret(config, secret) {
+    if (!secret) throw new Error('Enter a secret');
+    return crypto.subtle.importKey('raw', new TextEncoder().encode(secret), config.importParams, false, ['sign']);
+  },
+
+  // Accepts PKCS#8 or PKCS#1 (RSA), as PEM or as bare base64 without the header lines
+  async _importPrivateKey(config, key) {
+    const text = String(key || '').replace(/\\n/g, '\n').trim();
+    if (!text) throw new Error('Paste a private key');
+    const convert = 'openssl pkcs8 -topk8 -nocrypt -in key.pem -out private.pem';
+
+    let label = '';
+    let body = text;
+    if (text.startsWith('-----')) {
+      const match = text.match(/^-----BEGIN ([A-Z0-9 ]+)-----([\s\S]*?)-----END \1-----$/);
+      if (!match) throw new Error('This is not a private key: the PEM BEGIN and END lines do not match');
+      [, label, body] = match;
+      if (label.includes('PUBLIC KEY')) throw new Error('That is a public key. Signing needs the private key.');
+      if (label === 'ENCRYPTED PRIVATE KEY' || body.includes('ENCRYPTED')) {
+        throw new Error('This key is protected by a passphrase. Remove it first: ' + convert);
+      }
+      if (label !== 'PRIVATE KEY' && label !== 'RSA PRIVATE KEY') {
+        throw new Error('"' + label + '" is not supported. Convert it to PKCS#8: ' + convert);
+      }
+    }
+
+    let der;
+    try { der = Uint8Array.from(atob(body.replace(/\s+/g, '')), (c) => c.charCodeAt(0)); }
+    catch (_) { throw new Error('This is not a private key. Paste a PEM or base64 key.'); }
+
+    const candidates = [];
+    if (label !== 'RSA PRIVATE KEY') candidates.push(der);
+    if (label !== 'PRIVATE KEY' && config.family === 'RSA') candidates.push(this._pkcs1ToPkcs8(der));
+
+    for (const candidate of candidates) {
+      try { return await crypto.subtle.importKey('pkcs8', candidate, config.importParams, false, ['sign']); }
+      catch (_) { /* try the next format */ }
+    }
+    throw new Error(config.label + ' needs an ' + config.family + ' private key; this one could not be loaded.');
+  },
+
+  // ---- Minimal DER encoding ----
+  _der(tag, ...parts) {
+    const content = Odin.KeyPair._concat(...parts);
+    const length = [];
+    for (let n = content.length; n > 0; n >>= 8) length.unshift(n & 0xff);
+    const header = content.length < 128 ? [tag, content.length] : [tag, 0x80 | length.length, ...length];
+    return Odin.KeyPair._concat(new Uint8Array(header), content);
+  },
+
+  // PrivateKeyInfo { version 0, rsaEncryption, OCTET STRING <PKCS#1 key> }
+  _pkcs1ToPkcs8(pkcs1) {
+    const version = new Uint8Array([0x02, 0x01, 0x00]);
+    const rsaEncryption = new Uint8Array([0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00]);
+    return this._der(0x30, version, rsaEncryption, this._der(0x04, pkcs1));
+  },
+
+  // Web Crypto returns r||s; Java and OpenSSL expect SEQUENCE { INTEGER r, INTEGER s }
+  _ecdsaToDer(raw) {
+    const integer = (bytes) => {
+      let start = 0;
+      while (start < bytes.length - 1 && bytes[start] === 0) start++;
+      const value = bytes.subarray(start);
+      return this._der(0x02, new Uint8Array(value[0] & 0x80 ? [0] : []), value);
+    };
+    const half = raw.length / 2;
+    return this._der(0x30, integer(raw.subarray(0, half)), integer(raw.subarray(half)));
+  }
+};
+
+
+/* ================================================================
    Odin.UUID — UUID v4 Generator
    ================================================================ */
 Odin.UUID = {
@@ -3244,6 +3530,9 @@ function odinApp() {
   // to avoid redundant main-thread blocking during reactive app state initialization.
   const pomoDurations = Odin.Pomodoro.loadCustomDurations();
   const todayLog = Odin.Pomodoro.getTodayLog();
+  // Only the recipe is remembered: never parameter values, keys or secrets
+  const sigRecipe = Odin.Storage.get('sig_recipe', null);
+  const sigDefault = Odin.Signature.PRESETS[0];
 
   return {
     // ---- Theme ----
@@ -3362,6 +3651,18 @@ function odinApp() {
     jwtSignature: '',
     jwtError: '',
     jwtExpired: null,
+    jwtMode: 'decode',
+    // Signing inputs, including secret and private key, are kept in memory only
+    jwtAlg: 'HS256',
+    jwtGenHeader: '',
+    jwtGenPayload: '{\n  "sub": "1234567890",\n  "name": "Odin"\n}',
+    jwtSecret: '',
+    jwtShowSecret: false,
+    jwtPrivateKey: '',
+    jwtToken: '',
+    jwtGenError: '',
+    jwtGenWarning: '',
+    jwtSignSeq: 0,
 
     // ---- Image Shrink ----
     imgFile: null,
@@ -3455,6 +3756,24 @@ function odinApp() {
     kpBusy: false,
     kpError: '',
 
+    // ---- Signature Builder ----
+    sigTemplate: sigRecipe ? sigRecipe.template : sigDefault.template,
+    sigParams: (sigRecipe ? sigRecipe.names : sigDefault.params.map(([name]) => name))
+      .map((name, id) => ({ id, name, value: '' })),
+    sigNextId: 100,
+    sigAlgorithm: sigRecipe ? sigRecipe.algorithm : sigDefault.algorithm,
+    sigEncoding: sigRecipe ? sigRecipe.encoding : 'base64',
+    sigKey: '',
+    sigSecret: '',
+    sigShowSecret: false,
+    sigPreview: '',
+    sigPreviewError: '',
+    sigWarnings: [],
+    sigPreviewSeq: 0,
+    sigSignature: '',
+    sigError: '',
+    sigSignSeq: 0,
+
     // ---- YAML Converter ----
     yamlMode: 'yaml2json',
     yamlInput: '',
@@ -3481,6 +3800,17 @@ function odinApp() {
           lucide.createIcons();
         }
       });
+
+      // A signed token must never outlive the inputs it was made from
+      for (const field of ['jwtAlg', 'jwtGenHeader', 'jwtGenPayload', 'jwtSecret', 'jwtPrivateKey']) {
+        this.$watch(field, () => this.jwtInvalidate());
+      }
+
+      // Keep the preview, the stored recipe and the signature in step with the inputs
+      for (const field of ['sigTemplate', 'sigParams', 'sigAlgorithm', 'sigEncoding', 'sigKey', 'sigSecret']) {
+        this.$watch(field, () => this.sigChanged());
+      }
+      this.sigRefreshPreview();
 
       // Run initial computations
       this.runRegex();
@@ -4522,6 +4852,63 @@ function odinApp() {
       });
     },
 
+    jwtInvalidate() {
+      this.jwtSignSeq++;
+      this.jwtToken = '';
+      this.jwtGenError = '';
+      this.jwtGenWarning = '';
+    },
+
+    async jwtSign() {
+      this.jwtInvalidate();
+      const seq = this.jwtSignSeq;
+      try {
+        const { token, warning } = await Odin.JWT.sign({
+          alg: this.jwtAlg,
+          header: this.jwtGenHeader,
+          payload: this.jwtGenPayload,
+          key: this.jwtAlg === 'HS256' ? this.jwtSecret : this.jwtPrivateKey
+        });
+        if (seq !== this.jwtSignSeq) return; // inputs changed while signing
+        this.jwtToken = token;
+        this.jwtGenWarning = warning;
+      } catch (e) {
+        if (seq === this.jwtSignSeq) this.jwtGenError = e.message;
+      }
+    },
+
+    jwtSetClaim(name, value) {
+      this.jwtGenError = '';
+      try {
+        const payload = Odin.JWT._parseObject(this.jwtGenPayload, 'Payload');
+        payload[name] = value;
+        this.jwtGenPayload = JSON.stringify(payload, null, 2);
+      } catch (e) {
+        this.jwtGenError = e.message;
+      }
+    },
+
+    jwtSetIat() {
+      this.jwtSetClaim('iat', Math.floor(Date.now() / 1000));
+    },
+
+    jwtSetExp(seconds) {
+      this.jwtSetClaim('exp', Math.floor(Date.now() / 1000) + seconds);
+    },
+
+    jwtClearKeys() {
+      this.jwtSecret = '';
+      this.jwtPrivateKey = '';
+      this.jwtShowSecret = false;
+      this.jwtInvalidate();
+    },
+
+    jwtOpenInDecoder() {
+      this.jwtInput = this.jwtToken;
+      this.jwtMode = 'decode';
+      this.decodeJWT();
+    },
+
     jwtHighlight(obj) {
       if (!obj) return '';
       try {
@@ -4953,6 +5340,88 @@ function odinApp() {
 
     kpCopyCommand() {
       Odin.Clipboard.copy(this.kpCommand(), this);
+    },
+
+    // ---- Signature Builder Methods ----
+    sigIsHmac() {
+      return !!Odin.Signature.ALGORITHMS[this.sigAlgorithm]?.hmac;
+    },
+
+    sigChanged() {
+      this.sigSignSeq++;
+      this.sigSignature = '';
+      this.sigError = '';
+      Odin.Storage.set('sig_recipe', {
+        template: this.sigTemplate,
+        names: this.sigParams.map((p) => p.name),
+        algorithm: this.sigAlgorithm,
+        encoding: this.sigEncoding
+      });
+      this.sigRefreshPreview();
+    },
+
+    async sigRefreshPreview() {
+      const seq = ++this.sigPreviewSeq;
+      let text = '', warnings = [], error = '';
+      try {
+        ({ text, warnings } = await Odin.Signature.buildString(this.sigTemplate, this.sigParams));
+      } catch (e) {
+        error = e.message;
+      }
+      if (seq !== this.sigPreviewSeq) return; // a newer edit is being rendered
+      this.sigPreview = text;
+      this.sigWarnings = warnings;
+      this.sigPreviewError = error;
+    },
+
+    sigApplyPreset(id) {
+      const preset = Odin.Signature.PRESETS.find((p) => p.id === id);
+      if (!preset) return;
+      // Keep values already typed for parameters that the preset also has
+      const typed = new Map(this.sigParams.filter((p) => p.value).map((p) => [p.name, p.value]));
+      this.sigParams = preset.params.map(([name, sample]) => ({
+        id: this.sigNextId++,
+        name,
+        value: typed.get(name) ?? (/time/i.test(name) ? Odin.Signature.timestamp() : sample)
+      }));
+      this.sigTemplate = preset.template;
+      this.sigAlgorithm = preset.algorithm;
+    },
+
+    sigAddParam() {
+      this.sigParams.push({ id: this.sigNextId++, name: '', value: '' });
+    },
+
+    sigRemoveParam(id) {
+      this.sigParams = this.sigParams.filter((p) => p.id !== id);
+    },
+
+    sigSetNow(param) {
+      param.value = Odin.Signature.timestamp();
+    },
+
+    async sigSign() {
+      this.sigSignature = '';
+      this.sigError = '';
+      const seq = ++this.sigSignSeq;
+      try {
+        const { signature } = await Odin.Signature.sign({
+          algorithm: this.sigAlgorithm,
+          template: this.sigTemplate,
+          params: this.sigParams,
+          key: this.sigIsHmac() ? this.sigSecret : this.sigKey,
+          encoding: this.sigEncoding
+        });
+        if (seq === this.sigSignSeq) this.sigSignature = signature;
+      } catch (e) {
+        if (seq === this.sigSignSeq) this.sigError = e.message;
+      }
+    },
+
+    sigClearKeys() {
+      this.sigKey = '';
+      this.sigSecret = '';
+      this.sigShowSecret = false;
     },
 
     // ---- YAML Converter Methods ----

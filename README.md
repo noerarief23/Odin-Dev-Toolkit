@@ -1,6 +1,6 @@
 # Odin Dev Toolkit
 
-**Developer Utility Suite** — 19 essential tools, 100% client-side, offline-ready PWA.
+**Developer Utility Suite** — 20 essential tools, 100% client-side, offline-ready PWA.
 
 ![Theme: Deep Valhalla](https://img.shields.io/badge/theme-Deep%20Valhalla-020617?style=flat-square&labelColor=020617&color=eab308)
 ![Offline Ready](https://img.shields.io/badge/offline-ready-22c55e?style=flat-square)
@@ -20,7 +20,7 @@
 | 6 | **Diff Checker** | Compare two JSON/XML payloads and highlight added/removed/changed lines |
 | 7 | **Password Guard** | Secure generation with entropy meter (uses `crypto.getRandomValues`) |
 | 8 | **Model Generator** | JSON → C#, Go, Python & PHP classes/structs/dataclasses |
-| 9 | **JWT Explorer** | Local-only JWT decoder with color-coded Header, Payload & Signature panels |
+| 9 | **JWT Explorer** | Local-only JWT decoder with color-coded Header, Payload & Signature panels, plus token signing (HS256, RS256, ES256) |
 | 10 | **Image Shrink** | Resize & compress images via Canvas API, export as WebP, JPEG, or PNG — no uploads |
 | 11 | **Case Converter** | Transform text to UPPERCASE, lowercase, camelCase, PascalCase, snake_case, kebab-case & Title Case |
 | 12 | **Flex/Grid Lab** | Interactive visual playground for CSS Flexbox & Grid with live preview & code generation |
@@ -31,6 +31,7 @@
 | 17 | **Hash Generator** | Generate SHA-256 hashes and HMAC-SHA256 signatures using Web Crypto API |
 | 18 | **YAML Converter** | Convert between YAML and JSON formats with JSONPath query support |
 | 19 | **Key Pair Generator** | Ed25519 (OpenSSH), RSA 2048/4096 & ECDSA P-256 keys in PEM or JWK via Web Crypto API — kept in memory only. For development and testing; generate production keys on your own machine |
+| 20 | **Signature Builder** | Combine your own parameters into a string-to-sign with a template, then sign it: RSA (PKCS#1 v1.5 / PSS), ECDSA P-256, Ed25519 or HMAC. Includes SNAP BI presets |
 
 ## Tech Stack
 
@@ -76,7 +77,7 @@ Then open `http://localhost:8000` (or simply open `index.html` directly).
 ## Project Structure
 
 ```
-├── index.html              # Main app shell with all 18 tool panels
+├── index.html              # Main app shell with all 20 tool panels
 ├── manifest.json           # PWA manifest
 ├── sw.js                   # Service worker (cache-first)
 ├── _test.js                # Unit tests (node _test.js)

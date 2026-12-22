@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Odin Dev Toolkit</title>
-  <meta name="description" content="Odin Dev Toolkit: 19 developer tools — Productive Timer, Regex Tester, QR Code, JSON/XML Formatter, Diff Checker, Password Guard, Model Generator, JWT Explorer, Image Shrink, Case Converter, Flex/Grid Lab, Base64 Codec, URL Encoder, Timestamp Converter, UUID Generator, Hash Generator, YAML Converter, Key Pair Generator. 100% client-side, offline-ready.">
+  <meta name="description" content="Odin Dev Toolkit: 20 developer tools — Productive Timer, Regex Tester, QR Code, JSON/XML Formatter, Diff Checker, Password Guard, Model Generator, JWT Explorer, Image Shrink, Case Converter, Flex/Grid Lab, Base64 Codec, URL Encoder, Timestamp Converter, UUID Generator, Hash Generator, YAML Converter, Key Pair Generator, Signature Builder. 100% client-side, offline-ready.">
   <meta name="keywords" content="developer tools, productive timer, focus timer, regex tester, qr code generator, json formatter, xml formatter, diff checker, password generator, model generator, odin">
   <meta name="author" content="Odin Dev Toolkit">
   <meta name="theme-color" content="#080812">
@@ -12,7 +12,7 @@
 
   <!-- Open Graph -->
   <meta property="og:title" content="Odin Dev Toolkit">
-  <meta property="og:description" content="Developer utility suite — 19 essential developer tools, 100% client-side.">
+  <meta property="og:description" content="Developer utility suite — 20 essential developer tools, 100% client-side.">
   <meta property="og:type" content="website">
   <meta property="og:image" content="icons/icon-odin.png">
 
@@ -347,6 +347,18 @@
       >
         <i data-lucide="key-round" class="link-icon w-4 h-4 flex-shrink-0"></i>
         <span>Key Pair Generator</span>
+      </button>
+
+      <button
+        @click="switchTool('signature')"
+        :class="activeTool === 'signature' ? 'active' : ''"
+        class="sidebar-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-600 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+        role="tab"
+        :aria-selected="activeTool === 'signature'"
+        aria-label="Signature Builder"
+      >
+        <i data-lucide="pen-tool" class="link-icon w-4 h-4 flex-shrink-0"></i>
+        <span>Signature Builder</span>
       </button>
     </nav>
 
@@ -1954,9 +1966,15 @@ Example:
             <i data-lucide="key" class="w-6 h-6 text-gold-500"></i>
             JWT Explorer
           </h2>
-          <p class="text-sm text-slate-600 dark:text-slate-400 mt-1">Local-only JWT decoder &mdash; nothing leaves your browser</p>
+          <p class="text-sm text-slate-600 dark:text-slate-400 mt-1">Decode and sign tokens locally &mdash; nothing leaves your browser</p>
         </div>
 
+        <div class="segmented mb-6" role="group" aria-label="JWT mode">
+          <button type="button" @click="jwtMode = 'decode'" :class="jwtMode === 'decode' ? 'active' : ''" :aria-pressed="jwtMode === 'decode'" class="tab-btn px-4 py-2 text-sm rounded-lg font-semibold">Decode</button>
+          <button type="button" @click="jwtMode = 'generate'" :class="jwtMode === 'generate' ? 'active' : ''" :aria-pressed="jwtMode === 'generate'" class="tab-btn px-4 py-2 text-sm rounded-lg font-semibold">Generate</button>
+        </div>
+
+        <div x-show="jwtMode === 'decode'">
         <!-- JWT Input -->
         <div class="mb-6">
           <label for="jwt-input" class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">Paste JWT Token</label>
@@ -2035,6 +2053,72 @@ Example:
             <div class="font-mono text-xs text-slate-600 dark:text-slate-400 break-all leading-relaxed" x-text="jwtSignature"></div>
           </div>
         </template>
+        </div>
+
+        <!-- Generate (sign) -->
+        <div x-show="jwtMode === 'generate'" class="space-y-5">
+          <div>
+            <div class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">Algorithm</div>
+            <div class="segmented" role="group" aria-label="Signing algorithm">
+            <button type="button" @click="jwtAlg = 'HS256'" :class="jwtAlg === 'HS256' ? 'active' : ''" :aria-pressed="jwtAlg === 'HS256'" class="tab-btn px-4 py-2 text-sm rounded-lg font-semibold">HS256 · Secret</button>
+            <button type="button" @click="jwtAlg = 'RS256'" :class="jwtAlg === 'RS256' ? 'active' : ''" :aria-pressed="jwtAlg === 'RS256'" class="tab-btn px-4 py-2 text-sm rounded-lg font-semibold">RS256 · RSA</button>
+            <button type="button" @click="jwtAlg = 'ES256'" :class="jwtAlg === 'ES256' ? 'active' : ''" :aria-pressed="jwtAlg === 'ES256'" class="tab-btn px-4 py-2 text-sm rounded-lg font-semibold">ES256 · ECDSA</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div>
+              <label for="jwt-gen-header" class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">Extra header fields (optional)</label>
+              <textarea id="jwt-gen-header" x-model="jwtGenHeader" class="textarea-valhalla w-full h-40 font-mono text-sm" placeholder='{ "kid": "key-1" }' spellcheck="false"></textarea>
+              <p class="text-xs text-slate-500 mt-2"><code>alg</code> and <code>typ</code> are added for you.</p>
+            </div>
+            <div>
+              <label for="jwt-gen-payload" class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">Payload (JSON)</label>
+              <textarea id="jwt-gen-payload" x-model="jwtGenPayload" class="textarea-valhalla w-full h-40 font-mono text-sm" spellcheck="false"></textarea>
+              <div class="flex flex-wrap gap-2 mt-2">
+                <button type="button" @click="jwtSetIat()" class="btn-outline text-xs py-1.5 px-3">iat = now</button>
+                <button type="button" @click="jwtSetExp(900)" class="btn-outline text-xs py-1.5 px-3">exp +15 min</button>
+                <button type="button" @click="jwtSetExp(3600)" class="btn-outline text-xs py-1.5 px-3">exp +1 hour</button>
+                <button type="button" @click="jwtSetExp(86400)" class="btn-outline text-xs py-1.5 px-3">exp +1 day</button>
+              </div>
+            </div>
+          </div>
+
+          <div x-show="jwtAlg === 'HS256'">
+            <label for="jwt-secret" class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">Secret</label>
+            <div class="flex gap-2">
+              <input id="jwt-secret" :type="jwtShowSecret ? 'text' : 'password'" x-model="jwtSecret" @keydown.enter="jwtSign()" class="input-valhalla w-full font-mono text-sm" placeholder="At least 32 bytes" autocomplete="off" spellcheck="false">
+              <button type="button" @click="jwtShowSecret = !jwtShowSecret" :aria-pressed="jwtShowSecret" class="btn-outline text-xs py-1.5 px-3" x-text="jwtShowSecret ? 'Hide' : 'Show'"></button>
+            </div>
+          </div>
+
+          <div x-show="jwtAlg !== 'HS256'">
+            <label for="jwt-private-key" class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">Private key (PEM, PKCS#8)</label>
+            <textarea id="jwt-private-key" x-model="jwtPrivateKey" class="textarea-valhalla w-full h-40 font-mono text-xs" placeholder="-----BEGIN PRIVATE KEY-----" spellcheck="false" autocomplete="off"></textarea>
+            <p class="text-xs text-slate-500 mt-2">Need a test key? Create one in the <button type="button" @click="switchTool('keypair')" class="underline text-gold-500">Key Pair Generator</button> and copy it in PEM format.</p>
+          </div>
+
+          <div class="flex flex-wrap gap-2">
+            <button type="button" @click="jwtSign()" class="btn-gold text-sm">Sign Token</button>
+            <button type="button" @click="jwtClearKeys()" class="btn-outline text-xs py-1.5 px-3">Clear secret &amp; key</button>
+          </div>
+
+          <div x-show="jwtGenError" class="error-badge" role="alert" x-text="jwtGenError"></div>
+          <p x-show="jwtGenWarning" class="text-sm text-gold-500" role="status" x-text="jwtGenWarning"></p>
+
+          <div x-show="jwtToken" class="glass rounded-xl p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h3 class="text-sm font-semibold text-slate-700 dark:text-slate-300">Signed Token</h3>
+              <div class="flex gap-2">
+                <button type="button" @click="copyToClipboard(jwtToken)" class="btn-outline text-xs py-1.5 px-3">Copy</button>
+                <button type="button" @click="jwtOpenInDecoder()" class="btn-outline text-xs py-1.5 px-3">Open in Decoder</button>
+              </div>
+            </div>
+            <pre id="jwt-token" class="ios-well m-0 p-3 font-mono text-xs whitespace-pre-wrap break-all max-h-64 overflow-auto" x-text="jwtToken"></pre>
+          </div>
+
+          <p class="text-xs text-slate-500">For development and testing. Do not paste production secrets or private keys into a web page.</p>
+        </div>
       </section>
 
 
@@ -3295,6 +3379,119 @@ Example:
             <pre class="ios-well m-0 p-3 font-mono text-xs whitespace-pre-wrap break-all" x-text="kpCommand()"></pre>
             <button type="button" @click="kpCopyCommand()" class="btn-outline text-xs py-1.5 px-3 mt-3">Copy command</button>
           </div>
+        </div>
+      </section>
+
+      <!-- ============================================================
+           TOOL 20: SIGNATURE BUILDER
+           ============================================================ -->
+      <section
+        x-show="activeTool === 'signature'"
+        x-transition:enter="transition ease-out duration-200"
+        x-transition:enter-start="opacity-0 translate-y-2"
+        x-transition:enter-end="opacity-100 translate-y-0"
+        class="tool-panel"
+      >
+        <div class="mb-6">
+          <h2 class="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <i data-lucide="pen-tool" class="w-6 h-6 text-gold-500"></i>
+            Signature Builder
+          </h2>
+          <p class="text-sm text-slate-600 dark:text-slate-400 mt-1">Combine your own parameters into a string and sign it with a private key or secret &mdash; all in your browser</p>
+        </div>
+
+        <div class="max-w-4xl space-y-5">
+          <div>
+            <div class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">Presets</div>
+            <div class="flex flex-wrap gap-2">
+              <template x-for="p in Odin.Signature.PRESETS" :key="p.id">
+                <button type="button" :data-preset="p.id" @click="sigApplyPreset(p.id)" class="btn-outline text-xs py-1.5 px-3" x-text="p.label"></button>
+              </template>
+            </div>
+            <p class="text-xs text-slate-500 mt-2">Providers differ in details, so check the preset against your provider's specification.</p>
+          </div>
+
+          <div>
+            <div class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">1. Parameters</div>
+            <div class="space-y-2">
+              <template x-for="(p, i) in sigParams" :key="p.id">
+                <div class="flex flex-wrap sm:flex-nowrap items-start gap-2">
+                  <input type="text" x-model="p.name" :aria-label="'Name of parameter ' + (i + 1)" class="input-valhalla w-full sm:w-48 font-mono text-sm" placeholder="Name" spellcheck="false" autocomplete="off">
+                  <textarea x-model="p.value" :aria-label="'Value of ' + (p.name || 'parameter')" :rows="p.value.includes('\n') ? 4 : 1" class="textarea-valhalla flex-1 min-w-0 font-mono text-sm" placeholder="Value" spellcheck="false" autocomplete="off"></textarea>
+                  <button type="button" x-show="/time/i.test(p.name)" @click="sigSetNow(p)" :aria-label="'Set ' + p.name + ' to now'" class="btn-outline text-xs py-1.5 px-3">Now</button>
+                  <button type="button" @click="sigRemoveParam(p.id)" :aria-label="'Remove ' + (p.name || 'parameter')" title="Remove" class="btn-outline text-xs py-1.5 px-3">&times;</button>
+                </div>
+              </template>
+            </div>
+            <button type="button" @click="sigAddParam()" class="btn-outline text-xs py-1.5 px-3 mt-2">+ Add parameter</button>
+          </div>
+
+          <div>
+            <label for="sig-template" class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">2. String-to-sign template</label>
+            <textarea id="sig-template" x-model="sigTemplate" class="textarea-valhalla w-full h-24 font-mono text-sm" placeholder="{Name}|{Timestamp}" spellcheck="false"></textarea>
+            <p class="text-xs text-slate-500 mt-2">Write <code>{Name}</code> to insert a parameter; everything else, line breaks included, is signed as typed. Transforms chain with <code>|</code>, for example <code>{Body|minify|sha256}</code>: <code x-text="Object.keys(Odin.Signature.TRANSFORMS).join(', ')"></code>.</p>
+          </div>
+
+          <div class="glass rounded-xl p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h3 class="text-sm font-semibold text-slate-700 dark:text-slate-300">String to sign <span class="font-normal text-slate-500" x-show="sigPreview" x-text="'— ' + new TextEncoder().encode(sigPreview).length + ' bytes'"></span></h3>
+              <button type="button" x-show="sigPreview" @click="copyToClipboard(sigPreview)" class="btn-outline text-xs py-1.5 px-3">Copy</button>
+            </div>
+            <pre id="sig-preview" class="ios-well m-0 p-3 font-mono text-xs whitespace-pre-wrap break-all max-h-48 overflow-auto" x-text="sigPreview"></pre>
+            <div x-show="sigPreviewError" class="error-badge mt-2" x-text="sigPreviewError"></div>
+            <template x-for="w in sigWarnings" :key="w">
+              <p class="text-xs text-gold-500 mt-2" x-text="w"></p>
+            </template>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label for="sig-algorithm" class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">3. Algorithm</label>
+              <select id="sig-algorithm" x-model="sigAlgorithm" class="input-valhalla w-full text-sm">
+                <template x-for="[id, a] in Object.entries(Odin.Signature.ALGORITHMS)" :key="id">
+                  <option :value="id" :selected="id === sigAlgorithm" x-text="a.label"></option>
+                </template>
+              </select>
+            </div>
+            <div>
+              <div class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">Output</div>
+              <div class="segmented" role="group" aria-label="Signature encoding">
+              <button type="button" @click="sigEncoding = 'base64'" :class="sigEncoding === 'base64' ? 'active' : ''" :aria-pressed="sigEncoding === 'base64'" class="tab-btn px-4 py-2 text-sm rounded-lg font-semibold">Base64</button>
+              <button type="button" @click="sigEncoding = 'base64url'" :class="sigEncoding === 'base64url' ? 'active' : ''" :aria-pressed="sigEncoding === 'base64url'" class="tab-btn px-4 py-2 text-sm rounded-lg font-semibold">Base64URL</button>
+              <button type="button" @click="sigEncoding = 'hex'" :class="sigEncoding === 'hex' ? 'active' : ''" :aria-pressed="sigEncoding === 'hex'" class="tab-btn px-4 py-2 text-sm rounded-lg font-semibold">Hex</button>
+              </div>
+            </div>
+          </div>
+
+          <div x-show="sigIsHmac()">
+            <label for="sig-secret" class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">4. Secret</label>
+            <div class="flex gap-2">
+              <input id="sig-secret" :type="sigShowSecret ? 'text' : 'password'" x-model="sigSecret" @keydown.enter="sigSign()" class="input-valhalla w-full font-mono text-sm" autocomplete="off" spellcheck="false">
+              <button type="button" @click="sigShowSecret = !sigShowSecret" :aria-pressed="sigShowSecret" class="btn-outline text-xs py-1.5 px-3" x-text="sigShowSecret ? 'Hide' : 'Show'"></button>
+            </div>
+          </div>
+
+          <div x-show="!sigIsHmac()">
+            <label for="sig-key" class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">4. Private key</label>
+            <textarea id="sig-key" x-model="sigKey" class="textarea-valhalla w-full h-36 font-mono text-xs" placeholder="-----BEGIN PRIVATE KEY----- (PKCS#8 or PKCS#1, or the base64 without these lines)" spellcheck="false" autocomplete="off"></textarea>
+          </div>
+
+          <div class="flex flex-wrap gap-2">
+            <button type="button" @click="sigSign()" class="btn-gold text-sm">Generate Signature</button>
+            <button type="button" @click="sigClearKeys()" class="btn-outline text-xs py-1.5 px-3">Clear secret &amp; key</button>
+          </div>
+
+          <div x-show="sigError" class="error-badge" role="alert" x-text="sigError"></div>
+
+          <div x-show="sigSignature" class="glass rounded-xl p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h3 class="text-sm font-semibold text-slate-700 dark:text-slate-300">Signature</h3>
+              <button type="button" @click="copyToClipboard(sigSignature)" class="btn-outline text-xs py-1.5 px-3">Copy</button>
+            </div>
+            <pre id="sig-output" class="ios-well m-0 p-3 font-mono text-xs whitespace-pre-wrap break-all max-h-48 overflow-auto" x-text="sigSignature"></pre>
+          </div>
+
+          <p class="text-xs text-slate-500">For development and testing. Do not paste production keys or secrets into a web page. The template and parameter names are remembered in this tab; values, keys and secrets are not.</p>
         </div>
       </section>
 
