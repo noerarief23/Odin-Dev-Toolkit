@@ -1954,9 +1954,15 @@ Example:
             <i data-lucide="key" class="w-6 h-6 text-gold-500"></i>
             JWT Explorer
           </h2>
-          <p class="text-sm text-slate-600 dark:text-slate-400 mt-1">Local-only JWT decoder &mdash; nothing leaves your browser</p>
+          <p class="text-sm text-slate-600 dark:text-slate-400 mt-1">Decode and sign tokens locally &mdash; nothing leaves your browser</p>
         </div>
 
+        <div class="segmented mb-6" role="group" aria-label="JWT mode">
+          <button type="button" @click="jwtMode = 'decode'" :class="jwtMode === 'decode' ? 'active' : ''" :aria-pressed="jwtMode === 'decode'" class="tab-btn px-4 py-2 text-sm rounded-lg font-semibold">Decode</button>
+          <button type="button" @click="jwtMode = 'generate'" :class="jwtMode === 'generate' ? 'active' : ''" :aria-pressed="jwtMode === 'generate'" class="tab-btn px-4 py-2 text-sm rounded-lg font-semibold">Generate</button>
+        </div>
+
+        <div x-show="jwtMode === 'decode'">
         <!-- JWT Input -->
         <div class="mb-6">
           <label for="jwt-input" class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">Paste JWT Token</label>
@@ -2035,6 +2041,72 @@ Example:
             <div class="font-mono text-xs text-slate-600 dark:text-slate-400 break-all leading-relaxed" x-text="jwtSignature"></div>
           </div>
         </template>
+        </div>
+
+        <!-- Generate (sign) -->
+        <div x-show="jwtMode === 'generate'" class="space-y-5">
+          <div>
+            <div class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">Algorithm</div>
+            <div class="segmented" role="group" aria-label="Signing algorithm">
+            <button type="button" @click="jwtAlg = 'HS256'" :class="jwtAlg === 'HS256' ? 'active' : ''" :aria-pressed="jwtAlg === 'HS256'" class="tab-btn px-4 py-2 text-sm rounded-lg font-semibold">HS256 · Secret</button>
+            <button type="button" @click="jwtAlg = 'RS256'" :class="jwtAlg === 'RS256' ? 'active' : ''" :aria-pressed="jwtAlg === 'RS256'" class="tab-btn px-4 py-2 text-sm rounded-lg font-semibold">RS256 · RSA</button>
+            <button type="button" @click="jwtAlg = 'ES256'" :class="jwtAlg === 'ES256' ? 'active' : ''" :aria-pressed="jwtAlg === 'ES256'" class="tab-btn px-4 py-2 text-sm rounded-lg font-semibold">ES256 · ECDSA</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div>
+              <label for="jwt-gen-header" class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">Extra header fields (optional)</label>
+              <textarea id="jwt-gen-header" x-model="jwtGenHeader" class="textarea-valhalla w-full h-40 font-mono text-sm" placeholder='{ "kid": "key-1" }' spellcheck="false"></textarea>
+              <p class="text-xs text-slate-500 mt-2"><code>alg</code> and <code>typ</code> are added for you.</p>
+            </div>
+            <div>
+              <label for="jwt-gen-payload" class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">Payload (JSON)</label>
+              <textarea id="jwt-gen-payload" x-model="jwtGenPayload" class="textarea-valhalla w-full h-40 font-mono text-sm" spellcheck="false"></textarea>
+              <div class="flex flex-wrap gap-2 mt-2">
+                <button type="button" @click="jwtSetIat()" class="btn-outline text-xs py-1.5 px-3">iat = now</button>
+                <button type="button" @click="jwtSetExp(900)" class="btn-outline text-xs py-1.5 px-3">exp +15 min</button>
+                <button type="button" @click="jwtSetExp(3600)" class="btn-outline text-xs py-1.5 px-3">exp +1 hour</button>
+                <button type="button" @click="jwtSetExp(86400)" class="btn-outline text-xs py-1.5 px-3">exp +1 day</button>
+              </div>
+            </div>
+          </div>
+
+          <div x-show="jwtAlg === 'HS256'">
+            <label for="jwt-secret" class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">Secret</label>
+            <div class="flex gap-2">
+              <input id="jwt-secret" :type="jwtShowSecret ? 'text' : 'password'" x-model="jwtSecret" @keydown.enter="jwtSign()" class="input-valhalla w-full font-mono text-sm" placeholder="At least 32 bytes" autocomplete="off" spellcheck="false">
+              <button type="button" @click="jwtShowSecret = !jwtShowSecret" :aria-pressed="jwtShowSecret" class="btn-outline text-xs py-1.5 px-3" x-text="jwtShowSecret ? 'Hide' : 'Show'"></button>
+            </div>
+          </div>
+
+          <div x-show="jwtAlg !== 'HS256'">
+            <label for="jwt-private-key" class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5">Private key (PEM, PKCS#8)</label>
+            <textarea id="jwt-private-key" x-model="jwtPrivateKey" class="textarea-valhalla w-full h-40 font-mono text-xs" placeholder="-----BEGIN PRIVATE KEY-----" spellcheck="false" autocomplete="off"></textarea>
+            <p class="text-xs text-slate-500 mt-2">Need a test key? Create one in the <button type="button" @click="switchTool('keypair')" class="underline text-gold-500">Key Pair Generator</button> and copy it in PEM format.</p>
+          </div>
+
+          <div class="flex flex-wrap gap-2">
+            <button type="button" @click="jwtSign()" class="btn-gold text-sm">Sign Token</button>
+            <button type="button" @click="jwtClearKeys()" class="btn-outline text-xs py-1.5 px-3">Clear secret &amp; key</button>
+          </div>
+
+          <div x-show="jwtGenError" class="error-badge" role="alert" x-text="jwtGenError"></div>
+          <p x-show="jwtGenWarning" class="text-sm text-gold-500" role="status" x-text="jwtGenWarning"></p>
+
+          <div x-show="jwtToken" class="glass rounded-xl p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h3 class="text-sm font-semibold text-slate-700 dark:text-slate-300">Signed Token</h3>
+              <div class="flex gap-2">
+                <button type="button" @click="copyToClipboard(jwtToken)" class="btn-outline text-xs py-1.5 px-3">Copy</button>
+                <button type="button" @click="jwtOpenInDecoder()" class="btn-outline text-xs py-1.5 px-3">Open in Decoder</button>
+              </div>
+            </div>
+            <pre id="jwt-token" class="ios-well m-0 p-3 font-mono text-xs whitespace-pre-wrap break-all max-h-64 overflow-auto" x-text="jwtToken"></pre>
+          </div>
+
+          <p class="text-xs text-slate-500">For development and testing. Do not paste production secrets or private keys into a web page.</p>
+        </div>
       </section>
 
 

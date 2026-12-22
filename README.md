@@ -20,7 +20,7 @@
 | 6 | **Diff Checker** | Compare two JSON/XML payloads and highlight added/removed/changed lines |
 | 7 | **Password Guard** | Secure generation with entropy meter (uses `crypto.getRandomValues`) |
 | 8 | **Model Generator** | JSON → C#, Go, Python & PHP classes/structs/dataclasses |
-| 9 | **JWT Explorer** | Local-only JWT decoder with color-coded Header, Payload & Signature panels |
+| 9 | **JWT Explorer** | Local-only JWT decoder with color-coded Header, Payload & Signature panels, plus token signing (HS256, RS256, ES256) |
 | 10 | **Image Shrink** | Resize & compress images via Canvas API, export as WebP, JPEG, or PNG — no uploads |
 | 11 | **Case Converter** | Transform text to UPPERCASE, lowercase, camelCase, PascalCase, snake_case, kebab-case & Title Case |
 | 12 | **Flex/Grid Lab** | Interactive visual playground for CSS Flexbox & Grid with live preview & code generation |
