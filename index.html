@@ -741,9 +741,17 @@
               <div class="flex items-center justify-between mb-2">
                 <label for="regex-pattern" class="text-sm font-medium text-slate-700 dark:text-slate-300">Pattern</label>
                 <!-- Common Patterns Dropdown -->
-                <div class="relative">
+                <div
+                  class="relative"
+                  @keydown.escape="if (showPatterns) { showPatterns = false; $refs.patternsToggle.focus(); }"
+                  @focusin.outside="showPatterns = false"
+                >
                   <button
+                    type="button"
+                    x-ref="patternsToggle"
                     @click="showPatterns = !showPatterns"
+                    :aria-expanded="showPatterns"
+                    aria-controls="regex-patterns-list"
                     class="btn-outline text-xs py-1 px-2.5 flex items-center gap-1"
                   >
                     <i data-lucide="book-open" class="w-3 h-3"></i>
@@ -751,25 +759,28 @@
                     <i data-lucide="chevron-down" class="w-3 h-3"></i>
                   </button>
                   <div
+                    id="regex-patterns-list"
                     x-show="showPatterns"
                     @click.outside="showPatterns = false"
                     x-transition
                     class="absolute right-0 top-full mt-1 w-72 glass-strong rounded-lg shadow-xl z-20 patterns-dropdown p-2"
                   >
                     <template x-for="p in commonPatterns" :key="p.name">
-                      <div
-                        @click="selectPattern(p)"
-                        class="pattern-item"
+                      <button
+                        type="button"
+                        @click="selectPattern(p); $refs.regexPatternInput.focus()"
+                        class="pattern-item block w-full text-left"
                       >
-                        <div class="text-sm text-slate-800 dark:text-slate-200 font-medium" x-text="p.name"></div>
-                        <div class="text-xs text-slate-500 font-mono truncate" x-text="p.pattern"></div>
-                      </div>
+                        <span class="block text-sm text-slate-800 dark:text-slate-200 font-medium" x-text="p.name"></span>
+                        <span class="block text-xs text-slate-500 font-mono truncate" x-text="p.pattern"></span>
+                      </button>
                     </template>
                   </div>
                 </div>
               </div>
               <input
                 id="regex-pattern"
+                x-ref="regexPatternInput"
                 type="text"
                 x-model="regexPattern"
                 @input.debounce.150ms="runRegex()"

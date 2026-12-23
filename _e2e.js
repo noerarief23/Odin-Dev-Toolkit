@@ -95,6 +95,24 @@ test('regex', 'invalid pattern shows an error', async (page) => {
   await fill(page, '#regex-pattern', '(');
   assert(await state(page, 'd.regexResult.error'));
 });
+test('regex', 'Common Patterns works with the keyboard only', async (page) => {
+  await open(page, 'regex');
+  const toggleBtn = page.getByRole('button', { name: 'Common Patterns' });
+  const focusedId = () => page.evaluate(() => document.activeElement.id);
+  await toggleBtn.focus();
+  await page.keyboard.press('Enter'); await wait(page);
+  assert.strictEqual(await toggleBtn.getAttribute('aria-expanded'), 'true');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Escape'); await wait(page);
+  assert.strictEqual(await toggleBtn.getAttribute('aria-expanded'), 'false');
+  assert(await toggleBtn.evaluate((el) => el === document.activeElement));
+  await page.keyboard.press('Enter'); await wait(page);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter'); await wait(page);
+  assert.strictEqual(await state(page, 'd.regexPattern'), await state(page, 'd.commonPatterns[0].pattern'));
+  assert.strictEqual(await state(page, 'd.showPatterns'), false);
+  assert.strictEqual(await focusedId(), 'regex-pattern');
+});
 
 /* ---- 3. QR Code ---- */
 test('qr', 'renders a canvas and downloads a PNG', async (page) => {
