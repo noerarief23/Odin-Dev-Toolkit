@@ -106,6 +106,19 @@ Odin.Clipboard = {
    Odin.Utils — Shared utility helpers
    ================================================================ */
 Odin.Utils = {
+  /**
+   * Turns new <i data-lucide> placeholders into SVG icons.
+   * ⚡ Bolt: Lucide copies data-lucide onto the SVG it creates, so the next createIcons() rebuilt
+   * every icon on the page (106 per tool switch). Dropping the attribute once rendered skips them.
+   * A bound :data-lucide (the theme icon) sets it again when its value changes.
+   */
+  renderIcons() {
+    if (typeof lucide === 'undefined') return;
+    lucide.createIcons();
+    const rendered = document.querySelectorAll('svg[data-lucide]');
+    for (let i = 0; i < rendered.length; i++) rendered[i].removeAttribute('data-lucide');
+  },
+
   // Precomputed hex map for fast byte-to-hex string conversion
   _hexMap: Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0')),
 
@@ -3827,9 +3840,7 @@ function odinApp() {
 
       // Initialize Lucide icons
       this.$nextTick(() => {
-        if (typeof lucide !== 'undefined') {
-          lucide.createIcons();
-        }
+        Odin.Utils.renderIcons();
       });
 
       // A signed token must never outlive the inputs it was made from
@@ -3905,7 +3916,7 @@ function odinApp() {
       Odin.Storage.set('active_tool', tool);
 
       this.$nextTick(() => {
-        if (typeof lucide !== 'undefined') lucide.createIcons();
+        Odin.Utils.renderIcons();
         if (tool === 'qr' && this.qrText) this.generateQR();
       });
     },
@@ -3918,7 +3929,7 @@ function odinApp() {
       
       // Re-initialize icons after theme change
       this.$nextTick(() => {
-        if (typeof lucide !== 'undefined') lucide.createIcons();
+        Odin.Utils.renderIcons();
       });
     },
 
@@ -3938,7 +3949,7 @@ function odinApp() {
         this.pomoPendingMode = mode;
         this.pomoShowSwitchWarning = true;
         this.$nextTick(() => {
-          if (typeof lucide !== 'undefined') lucide.createIcons();
+          Odin.Utils.renderIcons();
         });
         return;
       }
@@ -4136,7 +4147,7 @@ function odinApp() {
 
       // Re-render icons for new log items
       this.$nextTick(() => {
-        if (typeof lucide !== 'undefined') lucide.createIcons();
+        Odin.Utils.renderIcons();
       });
     },
 
@@ -4419,7 +4430,7 @@ function odinApp() {
         this.jsonRefresh();
       }
       this.$nextTick(() => {
-        if (typeof lucide !== 'undefined') lucide.createIcons();
+        Odin.Utils.renderIcons();
         this.syncJsonPreviewLineNumbers();
       });
     },
@@ -4497,7 +4508,7 @@ function odinApp() {
       this.jsonPath = path.slice();
       this.jsonPage = 0;
       this.jsonRefresh();
-      this.$nextTick(() => { if (typeof lucide !== 'undefined') lucide.createIcons(); });
+      this.$nextTick(() => { Odin.Utils.renderIcons(); });
     },
 
     // Sidebar click: containers are focused, leaves focus their parent.
@@ -4879,7 +4890,7 @@ function odinApp() {
       }
       // Refresh Lucide icons in dynamically rendered template blocks
       this.$nextTick(() => {
-        if (typeof lucide !== 'undefined') lucide.createIcons();
+        Odin.Utils.renderIcons();
       });
     },
 

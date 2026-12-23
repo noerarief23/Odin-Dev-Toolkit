@@ -157,3 +157,7 @@
 ## 2024-08-28 - Optimize High-Frequency Intervals
 **Learning:** High-frequency intervals (e.g., `setInterval` running every 250ms) that blindly assign reactive states and update DOM elements like `document.title` cause severe redundant re-renders and repaints, especially in frameworks like Alpine.js, when the visible value changes less frequently (e.g., every 1 second).
 **Action:** Always wrap reactive state assignments and DOM updates inside high-frequency loops in an equality check (`if (oldValue !== newValue)`) to prevent unnecessary work.
+
+## 2026-12-22 - Lucide createIcons() re-renders already rendered icons
+**Learning:** Lucide copies `data-lucide` onto the `<svg>` it creates, so every later `lucide.createIcons()` matches and replaces all rendered icons again (106 per tool switch here). The theme icon relies on a bound `:data-lucide` to swap, so rendered SVGs cannot simply be skipped.
+**Action:** Call `Odin.Utils.renderIcons()` instead of `lucide.createIcons()`; it removes the attribute after rendering.
