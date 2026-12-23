@@ -1087,6 +1087,19 @@ Odin.JsonTree = {
     return rows;
   },
 
+  // True when two flatten() results would draw the same sidebar.
+  sameRows(a, b) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      const x = a[i];
+      const y = b[i];
+      // pathKey also determines path and depth; expanded and hasChildren can differ on their own.
+      if (x.pathKey !== y.pathKey || x.label !== y.label || x.type !== y.type ||
+          x.count !== y.count || x.expanded !== y.expanded) return false;
+    }
+    return true;
+  },
+
   // PathKeys of every non-root container that has children (for "Collapse All").
   containerKeys(root) {
     const out = {};
@@ -4452,7 +4465,10 @@ function odinApp() {
         node = doc;
       }
       const rows = T.flatten(doc, this.jsonCollapsed, this.jsonSearch);
-      this.jsonTreeRows = rows;
+      // Reassigning re-renders every sidebar row (seconds at 5000 rows), so skip it when nothing
+      // visible changed: selecting a node, paging, or editing a value.
+      const shown = typeof Alpine !== 'undefined' ? Alpine.raw(this.jsonTreeRows) : this.jsonTreeRows;
+      if (!T.sameRows(shown, rows)) this.jsonTreeRows = rows;
       this.jsonTreeTruncated = rows.truncated === true;
 
       const crumbs = [{ label: 'root', path: [] }];
