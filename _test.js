@@ -305,6 +305,27 @@ describe('Odin.JsonTree', () => {
     assert(!rows.some(r => r.label === 'contact'));
   });
 
+  it('sameRows ignores values the sidebar does not show', () => {
+    const d = sample();
+    const before = T.flatten(d, {}, '');
+    d.storeId = 'x2';
+    assert(T.sameRows(before, T.flatten(d, {}, '')));
+  });
+
+  it('sameRows sees key, type, count and collapse changes', () => {
+    const before = T.flatten(sample(), {}, '');
+    const changed = (edit, collapsed = {}) => {
+      const d = sample();
+      edit(d);
+      return !T.sameRows(before, T.flatten(d, collapsed, ''));
+    };
+    assert(changed(d => { d.extra = 1; }), 'added key');
+    assert(changed(d => { d.storeId = 5; }), 'type');
+    assert(changed(d => { d.icons[0] = []; }), 'leaf to container');
+    assert(changed(d => { delete d.owner.name; d.owner.nick = 'Budi'; }), 'renamed key');
+    assert(changed(() => {}, { [T.pathKey(['owner'])]: true }), 'collapsed');
+  });
+
   it('flatten filter keeps matches and their ancestors', () => {
     const rows = T.flatten(sample(), {}, 'phones');
     const labels = rows.map(r => r.label);

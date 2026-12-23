@@ -150,6 +150,21 @@ test('json', 'editing in Form View updates the JSON text', async (page) => {
   assert.strictEqual(JSON.parse(await state(page, 'd.jsonInput')).name, 'Thor');
 });
 
+test('json', 'tree sidebar follows selection and edits', async (page) => {
+  await open(page, 'json');
+  await fill(page, '#json-input', '{"owner":{"name":"Loki"},"tags":["a"]}');
+  await click(page, "setJsonMode('form')");
+  const labels = () => page.locator('.jf-node .jf-node-label span:last-child').allInnerTexts();
+  const active = () => page.locator('.jf-node.active .jf-node-label span:last-child').innerText();
+  assert.deepStrictEqual(await labels(), ['root', 'owner', 'name', 'tags', '[0]']);
+  await page.locator('.jf-node-label', { hasText: 'tags' }).click(); await wait(page);
+  assert.strictEqual(await active(), 'tags');
+  await page.locator('.jf-node', { hasText: 'owner' }).locator('.jf-chev').click(); await wait(page);
+  assert.deepStrictEqual(await labels(), ['root', 'owner', 'tags', '[0]']);
+  await page.evaluate(() => Alpine.$data(document.body).jsonAdd()); await wait(page);
+  assert.deepStrictEqual(await labels(), ['root', 'owner', 'tags', '[0]', '[1]']);
+});
+
 /* ---- 5. XML ---- */
 test('xml', 'beautifies and minifies', async (page) => {
   await open(page, 'xml');

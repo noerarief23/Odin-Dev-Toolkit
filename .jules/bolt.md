@@ -161,3 +161,7 @@
 ## 2026-12-22 - Lucide createIcons() re-renders already rendered icons
 **Learning:** Lucide copies `data-lucide` onto the `<svg>` it creates, so every later `lucide.createIcons()` matches and replaces all rendered icons again (106 per tool switch here). The theme icon relies on a bound `:data-lucide` to swap, so rendered SVGs cannot simply be skipped.
 **Action:** Call `Odin.Utils.renderIcons()` instead of `lucide.createIcons()`; it removes the attribute after rendering.
+
+## 2026-12-23 - Reassigning an x-for array re-renders every row, even when nothing changed
+**Learning:** `jsonRefresh()` rebuilt the sidebar rows and reassigned them on every selection, page change and form edit. At 5000 rows Alpine took ~3s to re-evaluate identical rows, while building them took ~7ms. Removing the duplicate Prism highlight on Form/Table switch (the other suspect) had no measurable effect.
+**Action:** For large `x-for` lists, compare the new data with what is shown and skip the assignment when equal. Measure the DOM update, not just the JavaScript that builds the data.
