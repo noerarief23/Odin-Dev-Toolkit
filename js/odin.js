@@ -3596,6 +3596,7 @@ function odinApp() {
     // ---- Navigation ----
     activeTool: Odin.Storage.get('active_tool', 'pomodoro'),
     sidebarOpen: false,
+    sidebarDocked: false, // always visible from Tailwind's lg width up
 
     // ---- Toast ----
     toast: { visible: false, message: '' },
@@ -3844,6 +3845,18 @@ function odinApp() {
     init() {
       // Apply saved theme
       this.applyTheme();
+
+      const wide = window.matchMedia('(min-width: 1024px)');
+      this.sidebarDocked = wide.matches;
+      wide.addEventListener('change', (e) => { this.sidebarDocked = e.matches; });
+
+      // Phone menu: focus moves in when it opens, and back to the menu button when it closes
+      this.$watch('sidebarOpen', (open) => this.$nextTick(() => {
+        const { sidebar, menuButton } = this.$refs;
+        const active = document.activeElement;
+        if (open) sidebar.querySelector('[aria-selected="true"]').focus({ preventScroll: true });
+        else if (active === document.body || sidebar.contains(active)) menuButton.focus({ preventScroll: true });
+      }));
 
       // Restore flags
       const flags = this.regexFlags;

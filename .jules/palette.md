@@ -38,3 +38,7 @@
 ## 2024-08-22 - Duplicate Alpine.js Bindings Hide Tooltips
 **Learning:** When using multiple bindings for the same attribute (like `:title`) on a single element in Alpine.js, the latter binding silently overrides the former. This can unintentionally hide essential accessibility tooltips meant to explain disabled states.
 **Action:** Always combine conditional tooltip logic into a single `:title` binding (e.g., `:title="isDisabled ? 'Why disabled' : 'Normal action'"`) instead of defining it twice.
+
+## 2026-12-24 - Hide off-screen panels with `inert`, not `visibility`
+**Learning:** Hiding the closed phone sidebar with `visibility: hidden` made its links refuse focus when it opened: `.sidebar-link` has `transition: all`, which also delays the inherited `visibility`, so `focus()` ran while the link still counted as hidden. `inert` switches at once and keeps the slide animation.
+**Action:** For panels that slide in and out, bind `:inert` and move focus in `$nextTick`. The sidebar is always docked from 1024px up, so its `inert` must also depend on `sidebarDocked`.

@@ -57,7 +57,12 @@
   <!-- ============================================================
        SIDEBAR NAVIGATION
        ============================================================ -->
+  <!-- Closed on a phone it is inert, so its buttons are not off-screen tab stops -->
   <aside
+    id="sidebar"
+    x-ref="sidebar"
+    :inert="!sidebarOpen && !sidebarDocked"
+    @keydown.escape="sidebarOpen = false"
     :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'"
     class="fixed inset-y-0 left-0 z-50 w-64 sidebar flex flex-col transition-transform duration-300 ease-in-out"
   >
@@ -354,11 +359,11 @@
   <!-- ============================================================
        MAIN CONTENT
        ============================================================ -->
-  <main class="lg:pl-[17.5rem] min-h-screen">
+  <main class="lg:pl-[17.5rem] min-h-screen" @focusin="sidebarOpen = false">
 
     <!-- Top Bar (Mobile) -->
     <header class="lg:hidden sticky top-0 z-30 glass-strong px-4 py-3 flex items-center gap-3">
-      <button @click="sidebarOpen = !sidebarOpen" class="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 transition" aria-label="Toggle sidebar">
+      <button x-ref="menuButton" @click="sidebarOpen = !sidebarOpen" class="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 transition" aria-label="Tools menu" aria-controls="sidebar" :aria-expanded="sidebarOpen">
         <i data-lucide="menu" class="w-5 h-5"></i>
       </button>
       <h2 class="text-sm font-semibold text-gold-400">Odin Dev Toolkit</h2>
