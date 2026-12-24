@@ -762,6 +762,36 @@ test('app', 'Ctrl+1..8 switch tools and the tool is remembered', async (page) =>
   await page.reload(); await wait(page);
   assert.strictEqual(await state(page, 'd.activeTool'), 'json');
 });
+test('app', 'phone menu: hidden when closed, takes focus when opened, gives it back when closed', async (page) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await wait(page);
+  const focused = () => page.evaluate(() => document.activeElement.getAttribute('aria-label'));
+  const menu = page.getByRole('button', { name: 'Tools menu' });
+  await page.keyboard.press('Tab');
+  assert.strictEqual(await focused(), 'Tools menu'); // not a tool link outside the screen
+  await page.keyboard.press('Enter'); await wait(page);
+  assert.strictEqual(await focused(), 'Productive Timer (Ctrl+1)');
+  assert.strictEqual(await menu.getAttribute('aria-expanded'), 'true');
+  await page.keyboard.press('Escape'); await wait(page);
+  assert.strictEqual(await focused(), 'Tools menu');
+  assert.strictEqual(await menu.getAttribute('aria-expanded'), 'false');
+  await menu.click(); await wait(page);
+  await open(page, 'uuid'); await wait(page);
+  assert.strictEqual(await state(page, 'd.activeTool'), 'uuid');
+  assert.strictEqual(await focused(), 'Tools menu');
+  await menu.click(); await wait(page);
+  await page.mouse.click(370, 600); await wait(page); // the dimmed page next to the menu
+  assert.strictEqual(await state(page, 'd.sidebarOpen'), false);
+  assert.strictEqual(await focused(), 'Tools menu');
+  await menu.click(); await wait(page);
+  await page.keyboard.press('Shift+Tab'); await wait(page, 50);
+  for (let i = 0; i < 25 && (await state(page, 'd.sidebarOpen')); i++) await page.keyboard.press('Tab');
+  assert.strictEqual(await state(page, 'd.sidebarOpen'), false); // tabbing past the last link closes it
+  assert.strictEqual(await focused(), 'Tools menu');
+  await page.setViewportSize({ width: 1400, height: 900 }); await wait(page);
+  await open(page, 'hash'); // docked again on a wide screen
+  assert.strictEqual(await state(page, 'd.activeTool'), 'hash');
+});
 test('app', 'works offline after the first visit (service worker)', async (page) => {
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   await wait(page);
