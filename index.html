@@ -1501,7 +1501,7 @@
             <i data-lucide="copy" class="w-4 h-4"></i>
             Copy
           </button>
-          <button @click="xmlInput = ''; xmlOutput = ''; xmlOutputHtml = ''; xmlValidation = { valid: null, error: null }; $nextTick(() => { syncXmlLineNumbers(); syncXmlOutputLineNumbers(); })" class="btn-outline flex items-center gap-1.5 text-sm">
+          <button @click="clearXml()" class="btn-outline flex items-center gap-1.5 text-sm">
             <i data-lucide="trash-2" class="w-4 h-4"></i>
             Clear
           </button>
