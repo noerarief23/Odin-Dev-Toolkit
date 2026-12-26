@@ -4767,6 +4767,18 @@ function odinApp() {
       });
     },
 
+    clearXml() {
+      this.xmlInput = '';
+      this.xmlOutput = '';
+      this.xmlOutputHtml = '';
+      this.xmlValidation = { valid: null, error: null };
+      Odin.Storage.set('xml_input', '');
+      this.$nextTick(() => {
+        this.syncXmlLineNumbers();
+        this.syncXmlOutputLineNumbers();
+      });
+    },
+
     getXmlLineNumbers() {
       return Odin.Utils.generateLineNumbers(this.xmlInput);
     },

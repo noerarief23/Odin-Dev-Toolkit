@@ -179,6 +179,13 @@ test('xml', 'rejects malformed input', async (page) => {
   await fill(page, '#xml-input', '<a><b></a>');
   assert.strictEqual(await state(page, 'd.xmlValidation.valid'), false);
 });
+test('xml', 'cleared text stays cleared after a reload', async (page) => {
+  await open(page, 'xml');
+  await fill(page, '#xml-input', '<a>remove-me</a>');
+  await click(page, 'clearXml()');
+  await page.reload(); await wait(page);
+  assert.strictEqual(await state(page, 'd.xmlInput'), '');
+});
 test('xml', 'minify keeps whitespace inside CDATA', async (page) => {
   await open(page, 'xml');
   const src = '<a><![CDATA[<i> </i>]]></a>';
