@@ -3740,6 +3740,7 @@ function odinApp() {
     imgFormat: 'image/webp',
     imgQuality: 0.8,
     imgProcessing: false,
+    imgStale: false,
     imgWidth: 0,
     imgHeight: 0,
     imgNewWidth: 0,
@@ -5053,6 +5054,7 @@ function odinApp() {
         URL.revokeObjectURL(this.imgPreviewUrl);
       }
 
+      this.imgStale = false;
       this.imgFile = file;
       this.imgFileName = file.name;
       this.imgOriginalSize = file.size;
@@ -5080,10 +5082,27 @@ function odinApp() {
       this.imgScale = Math.max(1, Math.min(100, this.imgScale));
       this.imgNewWidth = Math.round(this.imgWidth * this.imgScale / 100);
       this.imgNewHeight = Math.round(this.imgHeight * this.imgScale / 100);
+      this.imgSettingsChanged();
+    },
+
+    imgSetFormat(format) {
+      if (this.imgFormat === format) return;
+      this.imgFormat = format;
+      this.imgSettingsChanged();
+    },
+
+    /** The finished file no longer matches the settings: drop it, so Download can't save the old one. */
+    imgSettingsChanged() {
+      if (!this.imgResultUrl && !this.imgProcessing) return;
+      if (this.imgResultUrl) URL.revokeObjectURL(this.imgResultUrl);
+      this.imgResultUrl = '';
+      this.imgResultSize = 0;
+      this.imgStale = true;
     },
 
     async imgProcess() {
       if (!this.imgFile) return;
+      this.imgStale = false;
       this.imgProcessing = true;
       try {
         // Validate and bound inputs to prevent client-side DoS risks
@@ -5093,6 +5112,7 @@ function odinApp() {
         const result = await Odin.ImageShrink.processImage(
           this.imgFile, this.imgScale, this.imgFormat, this.imgQuality
         );
+        if (this.imgStale) return; // settings changed while it was working
         if (this.imgResultUrl) URL.revokeObjectURL(this.imgResultUrl);
         this.imgResultUrl = URL.createObjectURL(result.blob);
         this.imgResultSize = result.size;
@@ -5101,8 +5121,9 @@ function odinApp() {
         Odin.Toast.show(this, 'Image processed! ' + Odin.ImageShrink.fileSizeLabel(result.size));
       } catch (err) {
         Odin.Toast.show(this, 'Error: ' + err.message);
+      } finally {
+        this.imgProcessing = false;
       }
-      this.imgProcessing = false;
     },
 
     imgDownload() {
@@ -5116,6 +5137,7 @@ function odinApp() {
     },
 
     imgReset() {
+      this.imgStale = false;
       if (this.imgResultUrl) URL.revokeObjectURL(this.imgResultUrl);
       if (this.imgPreviewUrl && this.imgPreviewUrl.startsWith('blob:')) URL.revokeObjectURL(this.imgPreviewUrl);
       this.imgFile = null;

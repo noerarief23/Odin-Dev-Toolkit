@@ -348,13 +348,48 @@ for (const format of ['image/webp', 'image/png']) {
     });
     await page.setInputFiles('input[x-ref="imgFileInput"]', { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
     await wait(page);
-    await click(page, `imgFormat = '${format}'`);
+    await click(page, `imgSetFormat('${format}')`);
     await click(page, 'imgProcess()'); await wait(page);
     assert(await state(page, 'd.imgResultSize') > 0);
     const dl = await downloadOf(page, () => click(page, 'imgDownload()'));
     assert(dl.name.endsWith(format.split('/')[1]), dl.name);
   });
 }
+
+test('imgshrink', 'changed settings retire the old file instead of downloading it', async (page) => {
+  await open(page, 'imgshrink');
+  const png = await page.evaluate(() => {
+    const c = document.createElement('canvas'); c.width = 40; c.height = 20;
+    c.getContext('2d').fillRect(0, 0, 20, 20);
+    return c.toDataURL().split(',')[1];
+  });
+  await page.setInputFiles('input[x-ref="imgFileInput"]', { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await wait(page);
+  const download = page.locator('[\\@click="imgDownload()"]');
+  const hint = page.getByText('Settings changed. Shrink the image again');
+  const changes = [
+    () => click(page, "imgSetFormat('image/png')"),
+    () => page.locator('#img-scale-input').press('ArrowRight'),
+    async () => { await click(page, "imgSetFormat('image/webp')"); await click(page, 'imgProcess()'); await wait(page); await page.locator('#img-quality-input').press('ArrowLeft'); }
+  ];
+  for (const change of changes) {
+    await click(page, 'imgProcess()'); await wait(page);
+    assert(await download.isVisible());
+    assert(!(await hint.isVisible()));
+    await change(); await wait(page);
+    assert(!(await download.isVisible()));
+    assert(await hint.isVisible());
+  }
+  await click(page, "imgSetFormat('image/png')");
+  await click(page, 'imgProcess()'); await wait(page);
+  const dl = await downloadOf(page, () => click(page, 'imgDownload()'));
+  assert.strictEqual(dl.name, 'a-shrunk.png');
+  assert.strictEqual(dl.data.toString('latin1', 1, 4), 'PNG');
+  await state(page, "(d.imgProcess(), d.imgSetFormat('image/webp'))"); // changed while still working
+  await wait(page);
+  assert(!(await download.isVisible()));
+  assert(await hint.isVisible());
+});
 
 /* ---- 11. Case Converter ---- */
 test('caseconv', 'converts in every mode', async (page) => {
