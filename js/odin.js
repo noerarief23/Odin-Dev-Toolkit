@@ -70,8 +70,9 @@ Odin.Storage = {
 Odin.Toast = {
   _timeout: null,
 
-  show(app, message = 'Copied!', duration = 2000) {
+  show(app, message = 'Copied!', duration = 2000, isError = false) {
     app.toast.message = message;
+    app.toast.isError = isError;
     app.toast.visible = true;
     clearTimeout(this._timeout);
     this._timeout = setTimeout(() => {
@@ -85,19 +86,27 @@ Odin.Toast = {
    ================================================================ */
 Odin.Clipboard = {
   async copy(text, app) {
+    // Copying nothing would wipe what the user already has on the clipboard.
+    if (!text) {
+      Odin.Toast.show(app, 'Nothing to copy yet.', 3000, true);
+      return;
+    }
     try {
       await navigator.clipboard.writeText(text);
       Odin.Toast.show(app, 'Copied to clipboard!');
     } catch {
       // Fallback
+      const focused = document.activeElement;
       const ta = document.createElement('textarea');
       ta.value = text;
       ta.style.cssText = 'position:fixed;left:-9999px';
       document.body.appendChild(ta);
       ta.select();
-      document.execCommand('copy');
+      const copied = document.execCommand('copy');
       document.body.removeChild(ta);
-      Odin.Toast.show(app, 'Copied to clipboard!');
+      if (focused) focused.focus({ preventScroll: true });
+      if (copied) Odin.Toast.show(app, 'Copied to clipboard!');
+      else Odin.Toast.show(app, 'Copy was blocked by the browser. Select the text and copy it by hand.', 5000, true);
     }
   }
 };
@@ -3599,7 +3608,7 @@ function odinApp() {
     sidebarDocked: false, // always visible from Tailwind's lg width up
 
     // ---- Toast ----
-    toast: { visible: false, message: '' },
+    toast: { visible: false, message: '', isError: false },
 
     // ---- Productive Timer ----
     pomoMode: 'focus',

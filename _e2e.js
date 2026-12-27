@@ -799,6 +799,28 @@ test('app', 'phone menu: hidden when closed, takes focus when opened, gives it b
   await open(page, 'hash'); // docked again on a wide screen
   assert.strictEqual(await state(page, 'd.activeTool'), 'hash');
 });
+test('app', 'copy only reports success when something was copied', async (page) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.evaluate(() => navigator.clipboard.writeText('keep me'));
+  await open(page, 'json');
+  const copy = page.locator('[\\@click="copyJson()"]:visible').first();
+  const toast = page.locator('.toast');
+  await copy.click();
+  await toast.getByText('Nothing to copy yet').waitFor();
+  assert.strictEqual(await page.evaluate(() => navigator.clipboard.readText()), 'keep me');
+  await fill(page, '#json-input', '{"a":1}');
+  await copy.click();
+  await toast.getByText('Copied to clipboard').waitFor();
+  assert.deepStrictEqual(JSON.parse(await page.evaluate(() => navigator.clipboard.readText())), { a: 1 });
+  // Both the Clipboard API and the execCommand fallback refuse.
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => Promise.reject(new Error('blocked'));
+    document.execCommand = () => false;
+  });
+  await copy.press('Enter');
+  await toast.getByText('Copy was blocked').waitFor();
+  assert(await copy.evaluate((el) => el === document.activeElement), 'focus must return to the Copy button');
+});
 test('app', 'works offline after the first visit (service worker)', async (page) => {
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   await wait(page);
