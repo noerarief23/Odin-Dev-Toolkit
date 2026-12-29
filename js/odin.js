@@ -3770,6 +3770,7 @@ function odinApp() {
     // ---- Base64 Codec ----
     b64Input: '',
     b64Output: '',
+    b64Error: '',
     b64Mode: 'encode',
     b64FileMode: false,
     b64FileName: '',
@@ -3779,6 +3780,7 @@ function odinApp() {
     // ---- URL Codec ----
     urlInput: '',
     urlOutput: '',
+    urlError: '',
     urlMode: 'encode',
     urlEncodeComponent: false,
 
@@ -3812,6 +3814,7 @@ function odinApp() {
     hashSecret: '',
     hashShowSecret: false,
     hashOutput: '',
+    hashHint: '',
     hashFormat: 'hex',
 
     // ---- Key Pair Generator (memory only, never persisted) ----
@@ -5228,7 +5231,9 @@ function odinApp() {
     fgRemoveItem() { if (this.fgItemCount > 1) this.fgItemCount--; },
 
     // ---- Base64 Codec Methods ----
+    /** Errors stay out of the output box, so Copy can never hand them over as a result. */
     b64Convert() {
+      this.b64Error = '';
       if (!this.b64Input.trim()) { this.b64Output = ''; return; }
       try {
         if (this.b64Mode === 'encode') {
@@ -5237,7 +5242,10 @@ function odinApp() {
           this.b64Output = Odin.Base64.decodeText(this.b64Input);
         }
       } catch (err) {
-        this.b64Output = 'Error: ' + err.message;
+        this.b64Output = '';
+        this.b64Error = this.b64Mode === 'decode'
+          ? 'This is not valid Base64. Look for missing or extra characters. URL-safe text needs - changed to + and _ to /.'
+          : 'Encoding failed: ' + err.message;
       }
     },
 
@@ -5282,6 +5290,7 @@ function odinApp() {
       this.b64Mode = mode;
       this.b64Input = '';
       this.b64Output = '';
+      this.b64Error = '';
       this.b64FileResult = '';
       this.b64FileName = '';
       this.b64DetectedMime = '';
@@ -5289,6 +5298,7 @@ function odinApp() {
 
     // ---- URL Codec Methods ----
     urlConvert() {
+      this.urlError = '';
       if (!this.urlInput.trim()) { this.urlOutput = ''; return; }
       try {
         if (this.urlMode === 'encode') {
@@ -5297,7 +5307,12 @@ function odinApp() {
           this.urlOutput = Odin.URLCodec.decode(this.urlInput);
         }
       } catch (err) {
-        this.urlOutput = 'Error: ' + err.message;
+        this.urlOutput = '';
+        this.urlError = this.urlMode === 'decode'
+          ? (/%(?![0-9a-f]{2})/i.test(this.urlInput)
+            ? 'A % must be followed by two hex digits, like %20. Write a plain percent sign as %25.'
+            : 'Some % codes are not valid UTF-8, so they cannot be decoded.')
+          : err.message;
       }
     },
 
@@ -5309,6 +5324,7 @@ function odinApp() {
       this.urlMode = mode;
       this.urlInput = '';
       this.urlOutput = '';
+      this.urlError = '';
     },
 
     // ---- Timestamp Converter Methods ----
@@ -5385,6 +5401,7 @@ function odinApp() {
 
     // ---- Hash Generator Methods ----
     async hashCompute() {
+      this.hashHint = '';
       if (!this.hashInput.trim()) {
         this.hashOutput = '';
         return;
@@ -5395,13 +5412,15 @@ function odinApp() {
           this.hashOutput = await Odin.Hash.sha256(this.hashInput, this.hashFormat);
         } else {
           if (!this.hashSecret) {
-            this.hashOutput = 'Secret key required for HMAC';
+            this.hashOutput = '';
+            this.hashHint = 'Enter a secret key first.';
             return;
           }
           this.hashOutput = await Odin.Hash.hmacSha256(this.hashInput, this.hashSecret, this.hashFormat);
         }
       } catch (e) {
-        this.hashOutput = 'Error: ' + e.message;
+        this.hashOutput = '';
+        this.hashHint = 'Error: ' + e.message;
       }
     },
 

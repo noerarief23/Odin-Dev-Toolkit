@@ -2556,12 +2556,16 @@ Example:
             <label for="b64-input" class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5" x-text="b64Mode === 'encode' ? 'Plain Text' : 'Base64 String'"></label>
             <textarea
               id="b64-input"
+              :aria-invalid="!!b64Error"
               x-model="b64Input"
               @input.debounce.300ms="b64Convert()"
               class="textarea-valhalla w-full h-36 font-mono text-sm"
               :placeholder="b64Mode === 'encode' ? 'Enter text to encode...' : 'Paste Base64 string to decode...'"
               spellcheck="false"
             ></textarea>
+            <div role="status">
+              <div x-show="b64Error" class="error-badge mt-2" x-text="b64Error"></div>
+            </div>
           </div>
 
           <div>
@@ -2700,12 +2704,16 @@ Example:
             <label for="url-input" class="block text-xs text-slate-500 uppercase tracking-wider mb-1.5" x-text="urlMode === 'encode' ? 'Plain URL / Text' : 'Encoded URL'"></label>
             <textarea
               id="url-input"
+              :aria-invalid="!!urlError"
               x-model="urlInput"
               @input.debounce.300ms="urlConvert()"
               class="textarea-valhalla w-full h-36 font-mono text-sm"
               :placeholder="urlMode === 'encode' ? 'Enter URL or text to encode...\n\nExample:\nhttps://example.com/search?q=hello world&lang=en' : 'Paste encoded URL to decode...\n\nExample:\nhttps://example.com/search?q=hello%20world&lang=en'"
               spellcheck="false"
             ></textarea>
+            <div role="status">
+              <div x-show="urlError" class="error-badge mt-2" x-text="urlError"></div>
+            </div>
           </div>
 
           <div>
@@ -3102,7 +3110,7 @@ Example:
               </div>
             </div>
             <div class="ios-well rounded-lg p-4 min-h-[4rem] flex items-center">
-              <div class="font-mono text-sm text-gold-400 break-all select-all" x-text="hashOutput || 'Hash will appear here...'"></div>
+              <div class="font-mono text-sm text-gold-400 break-all select-all" x-text="hashOutput || hashHint || 'Hash will appear here...'"></div>
             </div>
           </div>
 

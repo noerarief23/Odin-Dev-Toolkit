@@ -42,3 +42,7 @@
 ## 2026-12-24 - Hide off-screen panels with `inert`, not `visibility`
 **Learning:** Hiding the closed phone sidebar with `visibility: hidden` made its links refuse focus when it opened: `.sidebar-link` has `transition: all`, which also delays the inherited `visibility`, so `focus()` ran while the link still counted as hidden. `inert` switches at once and keeps the slide animation.
 **Action:** For panels that slide in and out, bind `:inert` and move focus in `$nextTick`. The sidebar is always docked from 1024px up, so its `inert` must also depend on `sidebarDocked`.
+
+## 2026-12-29 - Keep errors out of the output state
+**Learning:** Base64, URL and Hash wrote error text into their `*Output` value. Copy is shown whenever that value is set, so it copied the error and said "Copied to clipboard!".
+**Action:** Give each tool a separate error field, shown under the input inside an always-present `role="status"`, and leave its output empty on failure.

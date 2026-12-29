@@ -447,6 +447,43 @@ test('urlcodec', 'encodes and decodes', async (page) => {
   assert.strictEqual(await state(page, 'd.urlOutput'), 'a b&c');
 });
 
+/* ---- 13, 14, 17. Errors are not results ---- */
+const errorNotCopied = async (page, input, value, copy, message) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.evaluate(() => navigator.clipboard.writeText('keep me'));
+  await fill(page, input, value);
+  await page.getByText(message).waitFor();
+  assert(await page.locator(`[\\@click="${copy}"]`).first().isHidden(), 'nothing to copy while the input is invalid');
+  assert.strictEqual(await page.evaluate(() => navigator.clipboard.readText()), 'keep me');
+};
+test('base64', 'invalid input shows an error instead of output', async (page) => {
+  await open(page, 'base64');
+  await click(page, "b64SwitchMode('decode')");
+  await errorNotCopied(page, '#b64-input', 'eyJh-_8', 'b64CopyOutput()', 'This is not valid Base64');
+  assert.strictEqual(await page.inputValue('#b64-output'), '');
+  assert.strictEqual(await page.getAttribute('#b64-input', 'aria-invalid'), 'true');
+  await fill(page, '#b64-input', 'SGk=');
+  assert.strictEqual(await page.inputValue('#b64-output'), 'Hi');
+  assert(await page.getByText('This is not valid Base64').isHidden());
+});
+test('urlcodec', 'invalid input shows an error instead of output', async (page) => {
+  await open(page, 'urlcodec');
+  await click(page, "urlSwitchMode('decode')");
+  await errorNotCopied(page, '#url-input', 'q=100%&x=1', 'urlCopyOutput()', 'A % must be followed by two hex digits');
+  assert.strictEqual(await page.inputValue('#url-output'), '');
+  await errorNotCopied(page, '#url-input', 'caf%E9', 'urlCopyOutput()', 'not valid UTF-8');
+  await fill(page, '#url-input', 'q=100%25');
+  assert.strictEqual(await page.inputValue('#url-output'), 'q=100%');
+  assert.notStrictEqual(await page.getAttribute('#url-input', 'aria-invalid'), 'true');
+});
+test('hash', 'HMAC without a key asks for one and offers nothing to copy', async (page) => {
+  await open(page, 'hash');
+  await click(page, "hashMode = 'hmac'; hashCompute()");
+  await errorNotCopied(page, '#hash-input', 'payload', 'hashCopy()', 'Enter a secret key first.');
+  await fill(page, '#hash-secret', 'k');
+  assert.strictEqual(await state(page, 'd.hashOutput'), nodeCrypto.createHmac('sha256', 'k').update('payload').digest('hex'));
+});
+
 /* ---- 15. Timestamp ---- */
 test('timestamp', 'converts seconds and milliseconds', async (page) => {
   await open(page, 'timestamp');
