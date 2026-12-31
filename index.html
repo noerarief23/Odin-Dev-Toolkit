@@ -953,14 +953,12 @@
           <!-- QR Preview -->
           <div class="flex flex-col items-center gap-4">
             <div class="glass rounded-xl p-6 w-full flex items-center justify-center min-h-[300px]">
-              <div id="qr-preview" class="qr-container rounded-lg" :style="qrText ? 'padding: 1rem; background: white;' : 'background: transparent;'">
-                <template x-if="!qrText">
-                  <div class="text-slate-600 dark:text-slate-600 text-sm flex flex-col items-center gap-2">
-                    <i data-lucide="qr-code" class="w-12 h-12 text-slate-400 dark:text-slate-700"></i>
-                    <span>Enter data to generate QR code</span>
-                  </div>
-                </template>
+              <!-- Outside #qr-preview, whose content is replaced on every change -->
+              <div x-show="!qrText.trim()" class="text-slate-600 dark:text-slate-400 text-sm flex flex-col items-center gap-2">
+                <i data-lucide="qr-code" class="w-12 h-12 text-slate-400 dark:text-slate-700"></i>
+                <span>Enter data to generate QR code</span>
               </div>
+              <div id="qr-preview" role="status" class="qr-container rounded-lg" :style="qrText.trim() ? 'padding: 1rem; background: white;' : 'padding: 0; background: transparent;'"></div>
             </div>
           </div>
         </div>

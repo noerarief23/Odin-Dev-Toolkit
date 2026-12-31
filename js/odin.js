@@ -485,6 +485,7 @@ Odin.QRCode = {
     if (!container) return;
     this._container = container;
     container.innerHTML = '';
+    this._instance = null; // Download must never save the previous code
 
     if (!text || !text.trim()) return;
 
@@ -524,12 +525,15 @@ Odin.QRCode = {
       container.appendChild(canvas);
       this._instance = canvas;
     } catch (e) {
-      container.innerHTML = `<span class="text-red-400 text-sm">Error: ${Odin.Utils.escapeHtml(e.message || e)}</span>`;
+      const reason = String(e.message || e);
+      const message = reason.includes('overflow') ? 'This text is too long for one QR code. Shorten it to continue.' : `Error: ${reason}`;
+      container.innerHTML = `<span class="text-red-600 text-sm">${Odin.Utils.escapeHtml(message)}</span>`;
     }
   },
 
+  /** Returns false when there is no code to save. */
   downloadPng(filename = 'odin-qrcode.png') {
-    if (!this._instance) return;
+    if (!this._instance) return false;
     const canvas = this._instance;
     const link = document.createElement('a');
     link.download = filename;
@@ -537,6 +541,7 @@ Odin.QRCode = {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    return true;
   }
 };
 
@@ -4326,7 +4331,10 @@ function odinApp() {
     },
 
     downloadQR() {
-      Odin.QRCode.downloadPng('odin-qrcode.png');
+      this.generateQR(); // the preview trails typing by 300 ms
+      if (!Odin.QRCode.downloadPng('odin-qrcode.png')) {
+        Odin.Toast.show(this, 'No QR code to download yet.', 3000, true);
+      }
     },
 
     // ---- JSON Formatter Methods ----

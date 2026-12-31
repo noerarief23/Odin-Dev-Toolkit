@@ -123,6 +123,38 @@ test('qr', 'renders a canvas and downloads a PNG', async (page) => {
   assert.strictEqual(dl.data.subarray(1, 4).toString(), 'PNG');
 });
 
+test('qr', 'Download saves the current code, never the previous one', async (page) => {
+  await open(page, 'qr');
+  const hint = page.getByText('Enter data to generate QR code');
+  const preview = page.locator('#qr-preview');
+  const refused = async () => {
+    let downloads = 0;
+    const count = () => downloads++;
+    page.on('download', count);
+    await click(page, 'downloadQR()'); await wait(page, 700);
+    page.off('download', count);
+    assert.strictEqual(downloads, 0);
+    assert.deepStrictEqual(await state(page, '[d.toast.message, d.toast.isError]'), ['No QR code to download yet.', true]);
+  };
+  await refused();
+  await fill(page, '#qr-data-input', 'https://example.com', 700);
+  assert(!(await hint.isVisible()));
+  const first = await downloadOf(page, () => click(page, 'downloadQR()'));
+
+  // Clicked before the preview has caught up with typing
+  await page.fill('#qr-data-input', 'https://example.org');
+  const second = await downloadOf(page, () => click(page, 'downloadQR()'));
+  assert(!second.data.equals(first.data), 'downloaded the previous code');
+
+  await fill(page, '#qr-data-input', 'x'.repeat(3000), 900);
+  assert(/too long for one QR code/.test(await preview.innerText()));
+  await refused();
+
+  await click(page, "qrText = ''; generateQR()"); await wait(page, 100);
+  assert(await hint.isVisible());
+  await refused();
+});
+
 /* ---- 4. JSON ---- */
 test('json', 'beautifies and minifies', async (page) => {
   await open(page, 'json');
