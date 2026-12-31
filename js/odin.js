@@ -4455,7 +4455,16 @@ function odinApp() {
     },
 
     copyJson() {
-      Odin.Clipboard.copy(this.jsonOutput || this.jsonInput, this);
+      this.copyFormatted(this.jsonValidation, this.jsonOutput || this.jsonInput, 'JSON');
+    },
+
+    /** While the input has an error the output is still the last valid version, so it must not pass for the current one. */
+    copyFormatted(validation, text, format) {
+      if (validation.valid === false) {
+        Odin.Toast.show(this, 'Not copied. Fix the ' + format + ' error first.', 3000, true);
+        return;
+      }
+      Odin.Clipboard.copy(text, this);
     },
 
     // ---- JSON Form / Table / Tree Methods ----
@@ -4811,7 +4820,7 @@ function odinApp() {
     },
 
     copyXml() {
-      Odin.Clipboard.copy(this.xmlOutput || this.xmlInput, this);
+      this.copyFormatted(this.xmlValidation, this.xmlOutput || this.xmlInput, 'XML');
     },
 
     runDiffCheck() {

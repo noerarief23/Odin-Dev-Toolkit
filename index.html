@@ -1095,6 +1095,7 @@
             <!-- Output -->
             <div>
               <div class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">Formatted Output</div>
+              <p x-show="jsonValidation.valid === false && jsonOutput" style="display: none;" class="text-xs text-red-600 dark:text-red-400 mb-2">Last valid version. It does not include your latest input.</p>
               <div class="json-editor h-[28rem]">
                 <pre x-ref="jsonOutputGutter" class="json-gutter" x-text="getJsonOutputLineNumbers()"></pre>
                 <div x-ref="jsonOutputPane" @scroll="syncJsonOutputLineNumbers()" class="code-output json-output-pane h-[28rem] overflow-auto">
@@ -1439,6 +1440,7 @@
                 Copy
               </button>
             </div>
+            <p x-show="jsonValidation.valid === false && jsonOutput" style="display: none;" class="text-xs text-red-600 dark:text-red-400 mb-2">Last valid version. It does not include your latest input.</p>
             <div class="json-editor h-[36rem]">
               <pre x-ref="jsonPvGutter" class="json-gutter" x-text="getJsonPreviewLineNumbers()"></pre>
               <div x-ref="jsonPvPane" @scroll="syncJsonPreviewLineNumbers()" class="code-output json-output-pane h-[36rem] overflow-auto">
@@ -1528,6 +1530,7 @@
 
           <div>
             <div class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">Formatted Output</div>
+            <p x-show="xmlValidation.valid === false && xmlOutput" style="display: none;" class="text-xs text-red-600 dark:text-red-400 mb-2">Last valid version. It does not include your latest input.</p>
             <div class="json-editor h-[28rem]">
               <pre x-ref="xmlOutputGutter" class="json-gutter" x-text="getXmlOutputLineNumbers()"></pre>
               <div x-ref="xmlOutputPane" @scroll="syncXmlOutputLineNumbers()" class="code-output json-output-pane h-[28rem] overflow-auto">

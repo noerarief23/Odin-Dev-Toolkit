@@ -46,3 +46,7 @@
 ## 2026-12-29 - Keep errors out of the output state
 **Learning:** Base64, URL and Hash wrote error text into their `*Output` value. Copy is shown whenever that value is set, so it copied the error and said "Copied to clipboard!".
 **Action:** Give each tool a separate error field, shown under the input inside an always-present `role="status"`, and leave its output empty on failure.
+
+## 2026-12-31 - Formatters keep the last valid output on purpose
+**Learning:** JSON and XML Formatter leave the previous output on screen while the input has an error, so the pane does not blank out or lose its scroll position on every half-typed edit. But Copy handed over that old version and said "Copied to clipboard!".
+**Action:** In live formatters keep the old output, but mark it as the last valid version and refuse Copy until the error is fixed. Emptying the output on error is still right for one-shot converters such as Base64 and URL.

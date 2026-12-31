@@ -893,6 +893,30 @@ test('app', 'copy only reports success when something was copied', async (page) 
   await toast.getByText('Copy was blocked').waitFor();
   assert(await copy.evaluate((el) => el === document.activeElement), 'focus must return to the Copy button');
 });
+for (const [tool, handler, good, bad] of [
+  ['json', 'copyJson()', '{"price":100}', '{"price":250,}'],
+  ['xml', 'copyXml()', '<a><b>100</b></a>', '<a><b>250</a>']
+]) {
+  test(tool, 'an input error marks the output as old and Copy refuses it', async (page) => {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await open(page, tool);
+    const copy = page.locator(`[\\@click="${handler}"]:visible`).first();
+    const note = page.locator('p:visible', { hasText: 'Last valid version' });
+    await fill(page, `#${tool}-input`, good);
+    assert.strictEqual(await note.count(), 0);
+    await page.evaluate(() => navigator.clipboard.writeText('keep me'));
+    await fill(page, `#${tool}-input`, bad);
+    await note.waitFor();
+    await copy.click();
+    await page.locator('.toast').getByText('Not copied').waitFor();
+    assert.strictEqual(await page.evaluate(() => navigator.clipboard.readText()), 'keep me');
+    await fill(page, `#${tool}-input`, good.replace('100', '250'));
+    assert.strictEqual(await note.count(), 0);
+    await copy.click();
+    await page.locator('.toast').getByText('Copied to clipboard').waitFor();
+    assert((await page.evaluate(() => navigator.clipboard.readText())).includes('250'));
+  });
+}
 test('app', 'works offline after the first visit (service worker)', async (page) => {
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   await wait(page);
