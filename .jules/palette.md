@@ -50,3 +50,7 @@
 ## 2026-12-31 - Formatters keep the last valid output on purpose
 **Learning:** JSON and XML Formatter leave the previous output on screen while the input has an error, so the pane does not blank out or lose its scroll position on every half-typed edit. But Copy handed over that old version and said "Copied to clipboard!".
 **Action:** In live formatters keep the old output, but mark it as the last valid version and refuse Copy until the error is fixed. Emptying the output on error is still right for one-shot converters such as Base64 and URL.
+
+## 2027-01-01 - Clear the saved result before making a new one
+**Learning:** QR Code kept its last canvas after Clear or an error, so Download PNG saved a code that was no longer on screen, with nothing to tell the user. Its empty-state hint was an Alpine `<template>` inside `#qr-preview`, which `generate()` empties with `innerHTML`, so the hint never came back.
+**Action:** Drop the stored file or canvas first, then build the new one. For debounced previews, refresh before downloading. Keep Alpine markup outside containers that plain JavaScript overwrites.
